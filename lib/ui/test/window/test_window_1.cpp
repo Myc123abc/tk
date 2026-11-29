@@ -1,3 +1,7 @@
+module;
+
+#include <format>
+
 module tk.ui.test.window.test_window_1;
 
 import tk.base;
@@ -7,13 +11,25 @@ import tk.ui.test.window.test_window_2;
 
 using namespace tk;
 
+auto draw_glyph_cache_progress(float2 pos) noexcept -> float2
+{
+  auto ext = float2{};
+  auto const progress = ui::glyph_cache_progress();
+  if (progress.state == ui::GlyphCacheState::idle) return {};
+  if (progress.state == ui::GlyphCacheState::generating) 
+    ext = ui::text(std::format("  |  Pregenerating glyphs {}%", 100 * progress.completed / progress.total), pos, 12, 0x172033ff).extent;
+  return ext;
+}
+
 void TestWindow1::draw() noexcept
 {
   // draw fps on title bar
   ui::draw_on_title_bar([&](float2 extent)
   {
     auto constexpr font_size = 12.f;
-    ui::text(fps_text, { 8, (extent.y - font_size) / 2 }, font_size, 0x000000ff);
+    auto pos = float2{ 8, (extent.y - font_size) / 2 };
+    pos.x += ui::text(fps_text, pos, font_size, 0x000000ff).extent.x;
+    draw_glyph_cache_progress(pos);
   });
 
   // start positiont for drawing

@@ -4,6 +4,7 @@ module;
 #include FT_FREETYPE_H
 #include <hb.h>
 
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -69,12 +70,14 @@ struct GlyphKeyHash
 };
 
 template <typename T>
-using GlyphKeyMap = std::unordered_map<GlyphKey, T, GlyphKeyHash>;
-using GlyphKeySet = std::unordered_set<GlyphKey, GlyphKeyHash>;
+using GlyphKeyMap       = std::unordered_map<GlyphKey, T, GlyphKeyHash>;
+using GlyphKeySet       = std::unordered_set<GlyphKey, GlyphKeyHash>;
+using SharedGlyphPixels = std::shared_ptr<std::vector<uint8> const>;
 
 struct MSDFBitmap
 {
   std::vector<uint8> data;
+  SharedGlyphPixels  shared_data; // Shares immutable pixels between atlas upload and cache writing.
   uint2              extent{};
   float2             pos_offset{};
   float2             visible_offset{};
@@ -84,7 +87,7 @@ struct MSDFBitmap
 
   auto to_bitmap_view() const noexcept -> renderer::BitmapView
   {
-    return { data.data(), extent.x, extent.y, extent.x * 4 };
+    return { shared_data ? shared_data->data() : data.data(), extent.x, extent.y, extent.x * 4 };
   }
 
   auto empty() const noexcept { return !extent.x || !extent.y; }

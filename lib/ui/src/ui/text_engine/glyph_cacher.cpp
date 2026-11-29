@@ -1,6 +1,8 @@
 module;
 
+#include <cassert>
 #include <coroutine>
+#include <memory>
 #include <ranges>
 #include <unordered_map>
 #include <unordered_set>
@@ -20,9 +22,15 @@ namespace tk::ui {
 
 namespace {
 
-constexpr auto Cache_Path       = StringLiteral{ ".cache\\glyphs.bin" };
-constexpr auto Magic_Text       = StringID{ "tk::ui::glyph_cacher::glyph_cache_file" };
-constexpr auto Write_Batch_Size = 256uz;
+constexpr auto Cache_Path              = StringLiteral{ ".cache\\glyphs.bin" };
+constexpr auto Magic_Text              = StringID{ "tk::ui::glyph_cacher::glyph_cache_file" };
+constexpr auto Write_Batch_Size        = 256uz;
+constexpr auto Recent_Glyph_Byte_Limit = 16uz * 1024 * 1024;
+
+auto retained_bytes(GlyphCacheField const& glyph) noexcept -> std::size_t
+{
+  return sizeof(GlyphCacheField) + glyph.pixels->capacity();
+}
 
 }
 
@@ -67,6 +75,9 @@ void GlyphCacher::destroy() noexcept
 {
   wait_preload();
   flush();
+  _recent_lookup.clear();
+  _recent_glyphs.clear();
+  _recent_bytes = 0;
 }
 
 void GlyphCacher::wait_preload() noexcept
@@ -86,7 +97,7 @@ void serialize(BinaryFileFormat& fmt, std::span<GlyphCacheField> glyphs, bool ha
 {
   if (!has_magic) fmt.set_magic(Magic_Text);
   for (auto const& [header, glyph] : glyphs)
-    fmt.append(header, glyph);
+    fmt.append(header, *glyph);
   fmt.build();
 }
 
@@ -117,32 +128,87 @@ void GlyphCacher::finish_write_cache() noexcept
   _write_task.reset();
 }
 
-void GlyphCacher::update() noexcept
+auto GlyphCacher::update(bool flush_pending) noexcept -> bool
 {
   if (_write_task && _write_task->is_completed())
     _write_task.reset();
-  if (!_write_task && _glyphs.size() >= Write_Batch_Size)
+  if (flush_pending || _glyphs.size() >= Write_Batch_Size)
     start_write_cache();
+  return _write_task.has_value();
 }
 
-void GlyphCacher::store(MSDFBitmap& bitmap) noexcept
+auto GlyphCacher::take_bitmap(GlyphKey key) noexcept -> std::optional<MSDFBitmap>
+{
+  assert(preload_complete());
+  auto bitmap = MSDFBitmap{};
+  bitmap.glyph_key = key;
+
+  if (auto const it = _recent_lookup.find(key); it != _recent_lookup.end())
+  {
+    auto const glyph = it->second;
+    bitmap.shared_data = glyph->pixels;
+    bitmap.extent      = glyph->header.extent;
+    bitmap.pos_offset  = glyph->header.pos_offset;
+    remove_recent_bitmap(glyph);
+    return bitmap;
+  }
+
+  auto const it = _preload_glyphs.find(key);
+  if (it == _preload_glyphs.end()) return {};
+
+  bitmap.data       = std::move(it->second.bitmap);
+  bitmap.extent     = it->second.extent;
+  bitmap.pos_offset = it->second.pos_offset;
+  _preload_glyphs.erase(it);
+  return bitmap;
+}
+
+void GlyphCacher::retain_bitmap(GlyphCacheField const& glyph) noexcept
+{
+  auto const bytes = retained_bytes(glyph);
+  if (bytes > Recent_Glyph_Byte_Limit) return;
+
+  while (_recent_bytes > Recent_Glyph_Byte_Limit - bytes)
+    remove_recent_bitmap(_recent_glyphs.begin());
+
+  auto const it = _recent_glyphs.insert(_recent_glyphs.end(), glyph);
+  _recent_lookup.emplace(glyph.header.key, it);
+  _recent_bytes += bytes;
+}
+
+void GlyphCacher::remove_recent_bitmap(RecentGlyphs::iterator glyph) noexcept
+{
+  _recent_bytes -= retained_bytes(*glyph);
+  _recent_lookup.erase(glyph->header.key);
+  _recent_glyphs.erase(glyph);
+}
+
+void GlyphCacher::store(MSDFBitmap& bitmap, bool retain) noexcept
 {
   // Color glyphs depend on bitmap strike data and visible-alpha bounds, so regenerate them.
-  if (!bitmap.is_color && _cached_glyph_keys.emplace(bitmap.glyph_key).second)
-    _glyphs.emplace_back(GlyphCacheHeader{ bitmap.glyph_key, bitmap.extent, bitmap.pos_offset }, std::move(bitmap.data));
+  if (bitmap.is_color || !_cached_glyph_keys.emplace(bitmap.glyph_key).second) return;
+
+  auto glyph = GlyphCacheField
+  {
+    { bitmap.glyph_key, bitmap.extent, bitmap.pos_offset },
+    std::make_shared<std::vector<uint8> const>(std::move(bitmap.data))
+  };
+  // The writer and atlas upload can both read this immutable buffer.
+  if (retain) retain_bitmap(glyph);
+  _glyphs.emplace_back(std::move(glyph));
 }
 
 void GlyphCacher::store(PendingCopyGlyphsInfoType& info) noexcept
 {
   for (auto& bitmap_infos : info | std::views::values)
     for (auto& [bitmap, _] : bitmap_infos)
-      store(bitmap);
+      store(bitmap, false);
 }
 
-void GlyphCacher::store(std::vector<MSDFBitmap>& bitmaps) noexcept
+void GlyphCacher::store_pregenerated(std::vector<MSDFBitmap>& bitmaps) noexcept
 {
   for (auto& bitmap : bitmaps)
-    store(bitmap);
+    store(bitmap, true);
 }
 
 }

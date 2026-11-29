@@ -15,7 +15,6 @@ import tk.rect;
 import tk.string_id;
 import tk.ui.context;
 import tk.ui.text.engine;
-import tk.ui.text.glyph_cacher;
 import tk.ui.text.ideographs;
 import tk.error_handling;
 import tk.unicode;
@@ -128,10 +127,9 @@ void generate_glyphs_cache(std::string_view path, std::span<Language const> lang
   generate_glyphs_cache(path, chars, false);
 }
 
-void complete_glyphs_cache_generation() noexcept
+auto glyph_cache_progress() noexcept -> GlyphCacheProgress
 {
-  g_text_engine.complete_glyph_cache_generation();
-  g_glyph_cacher.flush();
+  return g_text_engine.glyph_cache_progress();
 }
 
 }

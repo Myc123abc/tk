@@ -40,7 +40,7 @@ public:
 
 private:
   Fps         fps;
-  std::string fps_text{ "" };
+  std::string fps_text;
 };
 
 export inline TestWindow1 test_window_1("test window 1", {}, {}, wnd_cfg);

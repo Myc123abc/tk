@@ -9,6 +9,7 @@ export module tk.ui.text.glyph_store;
 import tk.async;
 import tk.base;
 import tk.renderer;
+import tk.ui;
 import tk.ui.text.font;
 import tk.ui.text.font_registry;
 import tk.ui.text.glyph;
@@ -28,7 +29,7 @@ public:
   auto emplace(GlyphKey key) noexcept -> bool;
   void add_glyph_cache(GlyphKey key) noexcept;
   auto update(FontRegistry const& fonts) noexcept -> bool;
-  void complete_cache_generation(FontRegistry const& fonts) noexcept;
+  auto cache_progress() const noexcept -> GlyphCacheProgress;
   void cancel_cache_generation() noexcept;
   void clear_pending_copy_glyphs() noexcept;
 
@@ -42,7 +43,7 @@ private:
   void submit_bitmap_generation_tasks(FontRegistry const& fonts) noexcept;
   void submit_cache_generation_task(FontRegistry const& fonts) noexcept;
   auto upload_bitmaps() noexcept -> bool;
-  auto upload_bitmaps_from_preload(FontRegistry const& fonts) noexcept -> bool;
+  auto upload_cached_bitmaps(FontRegistry const& fonts) noexcept -> bool;
   void upload_bitmaps(PendingCopyGlyphsInfoType const& info) noexcept;
   static void retain_bitmaps(PendingCopyGlyphsInfoType& destination, PendingCopyGlyphsInfoType&& source) noexcept;
 
@@ -52,8 +53,11 @@ private:
   GlyphKeySet                                  _ungenerated_glyphs;
   GlyphKeySet                                  _cache_ungenerated_glyphs;
   GlyphKeySet                                  _cache_generating_glyphs;
+  GlyphKeySet                                  _cache_visible_glyphs;
+  GlyphCacheState                              _cache_state{};
+  std::size_t                                  _cache_total{};
   PendingCopyGlyphsInfoType                    _pending_copy_glyphs;
-  PendingCopyGlyphsInfoType                    _pending_copy_preload_glyphs;
+  PendingCopyGlyphsInfoType                    _pending_copy_cached_glyphs;
   std::vector<Task<std::vector<MSDFBitmap>>>   _generate_bitmap_tasks;
   std::optional<Task<std::vector<MSDFBitmap>>> _generate_cache_task;
   SkylinePacker                                _packer;

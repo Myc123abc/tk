@@ -288,11 +288,6 @@ void TextEngine::clear_pending_copy_glyphs() noexcept
   _glyph_store.clear_pending_copy_glyphs();
 }
 
-void TextEngine::complete_glyph_cache_generation() noexcept
-{
-  _glyph_store.complete_cache_generation(_font_registry);
-}
-
 void TextEngine::cancel_glyph_cache_generation() noexcept
 {
   _glyph_store.cancel_cache_generation();

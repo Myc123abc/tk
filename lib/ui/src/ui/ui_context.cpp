@@ -198,12 +198,12 @@ void UIContext::end() noexcept
     _wnd_names.emplace(_wnd_ctx->handle, _wnd_ctx->name);
     _wnd->cfg() = _measurement_wnd.cfg();
   }
+  if (_wnd_ctx->first_time_call && !_wnd_ctx->auto_size_waiting_for_content)
+    _wnd_ctx->first_time_call = false;
   if (is_use_title_bar_now())
     add_title_bar();
   _user_title_bar_draw_func = {};
   _call_begin = false;
-  if (_wnd_ctx->first_time_call && !_wnd_ctx->auto_size_waiting_for_content)
-    _wnd_ctx->first_time_call = false;
 }
 
 void UIContext::register_item(Rect rect) noexcept

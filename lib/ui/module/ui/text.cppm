@@ -1,6 +1,7 @@
 module;
 
 #include <string>
+#include <cstddef>
 #include <expected>
 #include <span>
 #include <vector>
@@ -144,10 +145,26 @@ enum class Language
  */
 void generate_glyphs_cache(std::string_view path, std::span<Language const> langs) noexcept;
 
+enum class GlyphCacheState
+{
+  idle,
+  generating,
+  saving,
+  ready,
+};
+
+struct GlyphCacheProgress
+{
+  GlyphCacheState state{};
+  std::size_t     completed{};
+  std::size_t     total{};
+};
+
 /**
- * Complete every queued glyph-cache request and persist glyphs.bin.
- * Intended for offline asset generation, not an interactive render loop.
+ * Poll queued glyph-cache work on the UI thread. Keep calling tk::update() to
+ * advance background generation and saving. Counts include cache hits. Ready
+ * means the current requests have been handled and their cache writes finished.
  */
-void complete_glyphs_cache_generation() noexcept;
+auto glyph_cache_progress() noexcept -> GlyphCacheProgress;
 
 }

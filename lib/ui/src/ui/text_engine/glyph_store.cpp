@@ -1,5 +1,6 @@
 module;
 
+#include <algorithm>
 #include <cassert>
 #include <iterator>
 #include <ranges>
@@ -13,6 +14,7 @@ module tk.ui.text.glyph_store;
 import tk.async;
 import tk.error_handling;
 import tk.renderer;
+import tk.ui;
 import tk.ui.text.config;
 import tk.ui.text.font_registry;
 import tk.ui.text.glyph_cacher;
@@ -25,10 +27,9 @@ namespace tk::ui {
 
 namespace {
 
-constexpr auto Cache_Completion_Batch_Size             = 256uz;
-constexpr auto Cache_Completion_Max_Concurrent_Tasks   = 4uz;
 constexpr auto Glyph_Max_Concurrent_Generation_Tasks   = 2uz;
 constexpr auto Glyphs_Per_Generation_Task              = 4uz;
+constexpr auto Glyphs_Per_Cache_Task                   = 8uz;
 
 }
 
@@ -50,8 +51,11 @@ void GlyphStore::destroy() noexcept
   _ungenerated_glyphs.clear();
   _cache_ungenerated_glyphs.clear();
   _cache_generating_glyphs.clear();
+  _cache_visible_glyphs.clear();
+  _cache_state = GlyphCacheState::idle;
+  _cache_total = 0;
   _pending_copy_glyphs.clear();
-  _pending_copy_preload_glyphs.clear();
+  _pending_copy_cached_glyphs.clear();
   _generate_bitmap_tasks.clear();
   _generate_cache_task.reset();
 }
@@ -63,7 +67,8 @@ auto GlyphStore::emplace(GlyphKey key) noexcept -> bool
 
   if (_unuploaded_glyphs.emplace(key).second && !_cache_generating_glyphs.contains(key))
   {
-    _cache_ungenerated_glyphs.erase(key);
+    if (_cache_ungenerated_glyphs.erase(key))
+      _cache_visible_glyphs.emplace(key);
     _ungenerated_glyphs.emplace(key);
   }
   return true;
@@ -73,7 +78,19 @@ void GlyphStore::add_glyph_cache(GlyphKey key) noexcept
 {
   if (_glyph_infos.contains(key) || _unuploaded_glyphs.contains(key) || _cache_generating_glyphs.contains(key))
     return;
-  _cache_ungenerated_glyphs.emplace(key);
+  if (_cache_ungenerated_glyphs.emplace(key).second)
+  {
+    if (_cache_state == GlyphCacheState::ready)
+      _cache_total = 0;
+    ++_cache_total;
+    _cache_state = GlyphCacheState::generating;
+  }
+}
+
+auto GlyphStore::cache_progress() const noexcept -> GlyphCacheProgress
+{
+  auto const pending = _cache_ungenerated_glyphs.size() + _cache_generating_glyphs.size() + _cache_visible_glyphs.size();
+  return { _cache_state, _cache_total - pending, _cache_total };
 }
 
 auto GlyphStore::calc_glyph_pos(float2 extent) noexcept -> std::pair<uint, float2>
@@ -128,7 +145,9 @@ void GlyphStore::submit_cache_generation_task(FontRegistry const& fonts) noexcep
   if (_generate_cache_task || _cache_ungenerated_glyphs.empty() || !_unuploaded_glyphs.empty() || !_generate_bitmap_tasks.empty())
     return;
 
-  while (!_cache_ungenerated_glyphs.empty())
+  auto glyphs = std::vector<std::pair<Font*, GlyphKey>>{};
+  glyphs.reserve(std::min(Glyphs_Per_Cache_Task, _cache_ungenerated_glyphs.size()));
+  while (!_cache_ungenerated_glyphs.empty() && glyphs.size() < Glyphs_Per_Cache_Task)
   {
     auto const it  = _cache_ungenerated_glyphs.begin();
     auto const key = *it;
@@ -137,15 +156,18 @@ void GlyphStore::submit_cache_generation_task(FontRegistry const& fonts) noexcep
       continue;
 
     _cache_generating_glyphs.emplace(key);
-    auto font = fonts.font(key.font_key);
-    _generate_cache_task.emplace(g_thread_pool.run([font, key]
-    {
-      auto bitmaps = std::vector<MSDFBitmap>{};
-      bitmaps.emplace_back(font->generate_bitmap(key.glyph_index, key));
-      return bitmaps;
-    }));
-    return;
+    glyphs.emplace_back(fonts.font(key.font_key), key);
   }
+  if (glyphs.empty()) return;
+
+  _generate_cache_task.emplace(g_thread_pool.run([glyphs = std::move(glyphs)]
+  {
+    auto bitmaps = std::vector<MSDFBitmap>{};
+    bitmaps.reserve(glyphs.size());
+    for (auto const& [font, key] : glyphs)
+      bitmaps.emplace_back(font->generate_bitmap(key.glyph_index, key));
+    return bitmaps;
+  }));
 }
 
 auto GlyphStore::upload_bitmaps() noexcept -> bool
@@ -175,6 +197,7 @@ auto GlyphStore::upload_bitmaps() noexcept -> bool
       _cache_generating_glyphs.erase(bitmap.glyph_key);
       if (_unuploaded_glyphs.contains(bitmap.glyph_key))
       {
+        _cache_visible_glyphs.emplace(bitmap.glyph_key);
         auto [glyph_atlas_idx, copy_pos] = calc_glyph_pos(bitmap.extent);
         generated[glyph_atlas_idx].emplace_back(std::move(bitmap), copy_pos);
       }
@@ -182,7 +205,7 @@ auto GlyphStore::upload_bitmaps() noexcept -> bool
         cache_only.emplace_back(std::move(bitmap));
     }
     _generate_cache_task.reset();
-    g_glyph_cacher.store(cache_only);
+    g_glyph_cacher.store_pregenerated(cache_only);
   }
 
   if (generated.empty()) return false;
@@ -191,9 +214,8 @@ auto GlyphStore::upload_bitmaps() noexcept -> bool
   return true;
 }
 
-auto GlyphStore::upload_bitmaps_from_preload(FontRegistry const& fonts) noexcept -> bool
+auto GlyphStore::upload_cached_bitmaps(FontRegistry const& fonts) noexcept -> bool
 {
-  auto& preload_glyphs = g_glyph_cacher.preload_glyphs();
   auto generated = PendingCopyGlyphsInfoType{};
   for (auto it = _ungenerated_glyphs.begin(); it != _ungenerated_glyphs.end();)
   {
@@ -205,21 +227,14 @@ auto GlyphStore::upload_bitmaps_from_preload(FontRegistry const& fonts) noexcept
       continue;
     }
 
-    if (preload_glyphs.contains(key))
+    if (auto bitmap = g_glyph_cacher.take_bitmap(key))
     {
-      auto& glyph        = preload_glyphs[key];
       auto const visible = font->get_glyph_bounds(key.glyph_index);
-      auto bitmap = MSDFBitmap{};
-      bitmap.data           = std::move(glyph.bitmap);
-      bitmap.extent         = glyph.extent;
-      bitmap.visible_offset = visible.left_top() - glyph.pos_offset;
-      bitmap.visible_extent = visible.extent();
-      bitmap.pos_offset     = glyph.pos_offset;
-      bitmap.glyph_key      = key;
-      auto [glyph_atlas_idx, copy_pos] = calc_glyph_pos(bitmap.extent);
-      generated[glyph_atlas_idx].emplace_back(std::move(bitmap), copy_pos);
+      bitmap->visible_offset = visible.left_top() - bitmap->pos_offset;
+      bitmap->visible_extent = visible.extent();
+      auto [glyph_atlas_idx, copy_pos] = calc_glyph_pos(bitmap->extent);
+      generated[glyph_atlas_idx].emplace_back(std::move(*bitmap), copy_pos);
 
-      preload_glyphs.erase(key);
       it = _ungenerated_glyphs.erase(it);
     }
     else
@@ -228,7 +243,7 @@ auto GlyphStore::upload_bitmaps_from_preload(FontRegistry const& fonts) noexcept
 
   if (generated.empty()) return false;
   upload_bitmaps(generated);
-  retain_bitmaps(_pending_copy_preload_glyphs, std::move(generated));
+  retain_bitmaps(_pending_copy_cached_glyphs, std::move(generated));
   return true;
 }
 
@@ -270,10 +285,14 @@ auto GlyphStore::update(FontRegistry const& fonts) noexcept -> bool
   if (!g_glyph_cacher.preload_complete())
     return false;
 
-  g_glyph_cacher.update();
+  auto const cache_active   = _cache_state == GlyphCacheState::generating || _cache_state == GlyphCacheState::saving;
+  auto const flush_pending  = cache_active && cache_progress().completed == _cache_total;
+  auto const writes_pending = g_glyph_cacher.update(flush_pending);
+  if (flush_pending)
+    _cache_state = writes_pending ? GlyphCacheState::saving : GlyphCacheState::ready;
 
   auto have_bitmaps_upload = false;
-  have_bitmaps_upload |= upload_bitmaps_from_preload(fonts);
+  have_bitmaps_upload |= upload_cached_bitmaps(fonts);
   have_bitmaps_upload |= upload_bitmaps();
 
   if (have_bitmaps_upload)
@@ -286,64 +305,6 @@ auto GlyphStore::update(FontRegistry const& fonts) noexcept -> bool
   return have_bitmaps_upload;
 }
 
-void GlyphStore::complete_cache_generation(FontRegistry const& fonts) noexcept
-{
-  g_glyph_cacher.wait_preload();
-
-  if (_generate_cache_task)
-  {
-    auto bitmaps = _generate_cache_task->take_result();
-    _generate_cache_task.reset();
-    _cache_generating_glyphs.clear();
-    g_glyph_cacher.store(bitmaps);
-  }
-
-  while (!_cache_ungenerated_glyphs.empty())
-  {
-    auto glyphs = std::vector<std::pair<Font*, GlyphKey>>{};
-    glyphs.reserve(std::min(Cache_Completion_Batch_Size, _cache_ungenerated_glyphs.size()));
-    while (!_cache_ungenerated_glyphs.empty() && glyphs.size() < Cache_Completion_Batch_Size)
-    {
-      auto const it  = _cache_ungenerated_glyphs.begin();
-      auto const key = *it;
-      _cache_ungenerated_glyphs.erase(it);
-      if (!g_glyph_cacher.contains(key))
-        glyphs.emplace_back(fonts.font(key.font_key), key);
-    }
-    if (glyphs.empty()) continue;
-
-    auto const task_count = std::min({Cache_Completion_Max_Concurrent_Tasks, g_thread_pool.size(), glyphs.size() });
-    auto task_glyphs = std::vector<std::vector<std::pair<Font*, GlyphKey>>>(task_count);
-    for (auto i = 0uz; i < glyphs.size(); ++i)
-      task_glyphs[i % task_count].emplace_back(glyphs[i]);
-
-    auto tasks = std::vector<Task<std::vector<MSDFBitmap>>>{};
-    tasks.reserve(task_count);
-    for (auto& batch : task_glyphs)
-    {
-      tasks.emplace_back(g_thread_pool.run([batch = std::move(batch)]
-      {
-        auto bitmaps = std::vector<MSDFBitmap>{};
-        bitmaps.reserve(batch.size());
-        for (auto const& [font, key] : batch)
-          bitmaps.emplace_back(font->generate_bitmap(key.glyph_index, key));
-        return bitmaps;
-      }));
-    }
-
-    auto bitmaps = std::vector<MSDFBitmap>{};
-    bitmaps.reserve(glyphs.size());
-    for (auto& task : tasks)
-    {
-      auto generated = task.take_result();
-      bitmaps.append_range(std::move(generated));
-    }
-
-    g_glyph_cacher.store(bitmaps);
-    g_glyph_cacher.update();
-  }
-}
-
 void GlyphStore::cancel_cache_generation() noexcept
 {
   _cache_ungenerated_glyphs.clear();
@@ -352,14 +313,23 @@ void GlyphStore::cancel_cache_generation() noexcept
   auto bitmaps = _generate_cache_task->take_result();
   _generate_cache_task.reset();
   _cache_generating_glyphs.clear();
-  g_glyph_cacher.store(bitmaps);
+  g_glyph_cacher.store_pregenerated(bitmaps);
 }
 
 void GlyphStore::clear_pending_copy_glyphs() noexcept
 {
   g_glyph_cacher.store(_pending_copy_glyphs);
+  if (!_cache_visible_glyphs.empty())
+  {
+    for (auto const& bitmaps : _pending_copy_glyphs | std::views::values)
+      for (auto const& [bitmap, pos] : bitmaps)
+        _cache_visible_glyphs.erase(bitmap.glyph_key);
+    for (auto const& bitmaps : _pending_copy_cached_glyphs | std::views::values)
+      for (auto const& [bitmap, pos] : bitmaps)
+        _cache_visible_glyphs.erase(bitmap.glyph_key);
+  }
   _pending_copy_glyphs.clear();
-  _pending_copy_preload_glyphs.clear();
+  _pending_copy_cached_glyphs.clear();
 }
 
 }
