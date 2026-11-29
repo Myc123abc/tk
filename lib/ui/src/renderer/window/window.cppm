@@ -39,7 +39,7 @@ public:
   Window& operator=(Window const&) = default;
   Window& operator=(Window&&)      = default;
 
-  void init(std::optional<float2> pos, uint width, uint height, ui::Backdrop const& backdrop) noexcept;
+  void init(std::optional<float2> pos, uint width, uint height, ui::Backdrop const& backdrop, HWND owner) noexcept;
   void init_logical(int x, int y, uint width, uint height, float scale) noexcept;
   void init_auxiliary(int x, int y, uint width, uint height) noexcept;
   void destroy() const noexcept;
@@ -77,7 +77,7 @@ public:
 
   auto real_extent() const noexcept { return uint2{ _width + shadow_thickness() * 2, _height + shadow_thickness() * 2 }; }
 
-  auto is_active() const noexcept { return GetForegroundWindow() == _handle; }
+  auto is_active() const noexcept { return IsWindowEnabled(_handle) && GetForegroundWindow() == _handle; }
   auto is_mouse_pass_through_area() const noexcept -> bool;
 
   auto x() const noexcept { return _x; }

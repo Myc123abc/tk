@@ -36,6 +36,16 @@ void end() noexcept
   g_ctx.end();
 }
 
+void begin_sub(StringID name, std::optional<float2> extent, std::optional<float2> pos, bool* is_closed, SubWindowConfig const& cfg) noexcept
+{
+  g_ctx.begin_sub(name, extent, pos, is_closed, cfg);
+}
+
+void end_sub(bool close) noexcept
+{
+  g_ctx.end_sub(close);
+}
+
 void add_move_invalid_area(float2 left_top, float2 right_bottom) noexcept
 {
   g_ctx.check_draw();
@@ -99,6 +109,12 @@ void draw_on_title_bar(std::move_only_function<void(float2)>&& func) noexcept
 {
   g_ctx.check_draw();
   g_ctx.draw_on_title_bar(std::move(func));
+}
+
+void on_close_requested(std::move_only_function<bool()>&& handler) noexcept
+{
+  g_ctx.check_draw();
+  g_ctx.on_close_requested(std::move(handler));
 }
 
 }

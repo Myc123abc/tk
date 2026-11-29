@@ -32,9 +32,7 @@ public:
       return;
     }
 
-    auto is_closed = false;
-    ui::begin(_name, _ext, _pos, &is_closed, _cfg);
-    _is_shown = !is_closed;
+    ui::begin(_name, _ext, _pos, &_is_closed, _cfg);
 
     auto is_maximized  = ui::is_maximized_window();
     auto is_fullscreen = ui::is_fullscreen_window();
@@ -56,6 +54,7 @@ public:
 
     ++_show_cnt;
     ui::end();
+    _is_shown = !_is_closed;
   }
 
   void display_switch() noexcept { _is_shown = !_is_shown; }
@@ -64,6 +63,9 @@ public:
 
   void show() noexcept { _is_shown = true; }
   void hide() noexcept { _is_shown = false; }
+
+protected:
+  bool _is_closed{};
 
 private:
   StringID              _name;

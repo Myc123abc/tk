@@ -233,8 +233,20 @@ LRESULT CALLBACK WindowManager::wnd_proc(HWND handle, UINT msg, WPARAM w_param, 
   {
   case WM_CLOSE:
   {
-    ui::g_ctx.close_window(handle);
+    ui::g_ctx.request_window_close(handle);
     return 0;
+  }
+
+  case WM_SHOWWINDOW:
+  {
+    // Keep a subwindow's separate blur window in sync with its visibility.
+    auto const it = windows.find(handle);
+    if (it != windows.end() && GetWindow(handle, GW_OWNER) && it->second._blur_window)
+    {
+      ShowWindow(it->second._blur_window, w_param ? SW_SHOWNOACTIVATE : SW_HIDE);
+      if (w_param) it->second.keep_blur_window_behind();
+    }
+    break;
   }
 
   case WM_DISPLAYCHANGE:
@@ -589,11 +601,11 @@ auto WindowManager::create_fullscreen_window() noexcept -> HWND
   return _fullscreen_window._handle;
 }
 
-auto WindowManager::create_window(std::optional<float2> pos, uint width, uint height, ui::Backdrop const& backdrop) noexcept -> HWND
+auto WindowManager::create_window(std::optional<float2> pos, uint width, uint height, ui::Backdrop const& backdrop, HWND owner) noexcept -> HWND
 {
   // init window and set handle
   auto window = Window{};
-  window.init(pos, width, height, backdrop);
+  window.init(pos, width, height, backdrop, owner);
   
   if (backdrop.style != ui::BackdropStyle::none)
     _blur_windows.emplace(window._blur_window, window._handle);

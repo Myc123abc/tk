@@ -39,8 +39,12 @@ public:
   }
 
 private:
+  void close_confirm_window() noexcept;
+
+private:
   Fps         fps;
   std::string fps_text;
+  bool        show_confirm_window{};
 };
 
 export inline TestWindow1 test_window_1("test window 1", {}, {}, wnd_cfg);

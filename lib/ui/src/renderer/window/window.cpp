@@ -29,7 +29,7 @@ void Window::init_logical(int x, int y, uint width, uint height, float scale) no
   update_rect();
 }
 
-void Window::init(std::optional<float2> pos, uint width, uint height, ui::Backdrop const& backdrop) noexcept
+void Window::init(std::optional<float2> pos, uint width, uint height, ui::Backdrop const& backdrop, HWND owner) noexcept
 {
   constexpr auto window_style = WS_POPUP | WS_MINIMIZEBOX;
 
@@ -48,7 +48,7 @@ void Window::init(std::optional<float2> pos, uint width, uint height, ui::Backdr
     update_rect();
 
     _handle = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, WindowManager::Window_Class, nullptr, window_style,
-      real_x(), real_y(), real_width(), real_height(), 0, 0, GetModuleHandleW(nullptr), 0);
+      real_x(), real_y(), real_width(), real_height(), owner, 0, GetModuleHandleW(nullptr), 0);
     err_if(!_handle, "failed to create window");
 
     // move window to primary monitor if it's not on any display monitors
@@ -64,7 +64,7 @@ void Window::init(std::optional<float2> pos, uint width, uint height, ui::Backdr
   else
   {
     _handle = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, WindowManager::Window_Class, nullptr, WS_OVERLAPPEDWINDOW,
-      CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0, GetModuleHandleW(nullptr), 0);
+      CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, owner, 0, GetModuleHandleW(nullptr), 0);
     err_if(!_handle, "failed to create window");
 
     auto system_rect = RECT{};
@@ -609,6 +609,7 @@ auto Window::get_resize_type(int2 p) const noexcept -> ResizeType
 
 void Window::show_blur_window() const noexcept
 {
+  if (!IsWindowVisible(_handle)) return;
   ShowWindow(_blur_window, SW_SHOW);
   keep_blur_window_behind();
 }

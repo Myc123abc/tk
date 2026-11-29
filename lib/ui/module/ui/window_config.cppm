@@ -77,6 +77,11 @@ struct WindowConfig
     }
 
   } backdrop;
+
+  bool   display_minimize_button{ true };
+  bool   display_maximize_button{ true };
+  bool   display_close_button{ true };
+  float2 auto_size_padding{ 16, 12 };
 };
 
 using Backdrop      = WindowConfig::Backdrop;

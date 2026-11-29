@@ -3,6 +3,7 @@ module;
 #include <windows.h>
 
 #include <cassert>
+#include <deque>
 #include <expected>
 #include <functional>
 #include <optional>
@@ -15,6 +16,7 @@ export module tk.ui.context;
 
 import tk.base;
 import tk.error_handling;
+import tk.hash;
 import tk.rect;
 import tk.renderer;
 import tk.singleton;
@@ -32,8 +34,13 @@ struct WindowContext
 
   StringID              name{};
   HWND                  handle{};
+  WindowContext*        owner{};
+  bool                  modal{};
+  std::size_t           modal_children{};
   bool                  is_called{};
   bool                  can_be_closed{};
+  bool                  handles_close_requests{};
+  bool                  close_requested{};
   bool                  is_closed{};
   float2                render_pos{};
   bool                  need_clear{};
@@ -41,6 +48,7 @@ struct WindowContext
   bool                  first_time_call{ true };
   bool                  auto_size{};
   bool                  auto_size_waiting_for_content{};
+  std::optional<float2> init_extent;
   std::optional<float2> init_pos;
   Rect                  monitor_work_rect;
   Rect                  content_bounds;
@@ -61,8 +69,10 @@ public:
 
   void close_window() noexcept;
 
-  void begin(StringID name, std::optional<float2> extent, std::optional<float2> pos, bool* is_closed, WindowConfig const& cfg) noexcept;
+  void begin(StringID name, std::optional<float2> extent, std::optional<float2> pos, bool* is_closed, WindowConfig const& cfg, WindowContext* owner = {}, bool modal = false) noexcept;
   void end() noexcept;
+  void begin_sub(StringID name, std::optional<float2> extent, std::optional<float2> pos, bool* is_closed, SubWindowConfig const& cfg) noexcept;
+  void end_sub(bool close) noexcept;
 
   void check_draw() const noexcept;
 
@@ -112,10 +122,11 @@ public:
 
   auto is_use_title_bar_now() const noexcept { return _wnd->cfg().display_title_bar && !_wnd->is_fullscreen(); }
   void draw_on_title_bar(std::move_only_function<void(float2)>&& func) noexcept;
+  void on_close_requested(std::move_only_function<bool()>&& handler) noexcept;
 
-  auto get_window_context(HWND handle) noexcept { assert(_wnd_names.contains(handle)); return &_wnd_ctxs[_wnd_names[handle]]; }
+  auto get_window_context(HWND handle) noexcept { return _wnd_handles.at(handle); }
   void clear_fullscreen_window() noexcept { _fullscreen_window_need_clear = true; }
-  void close_window(HWND handle) noexcept { get_window_context(handle)->is_closed = true; }
+  void request_window_close(HWND handle) noexcept;
   void clear_state() noexcept;
   void clear_state_unfocused_window() noexcept;
 
@@ -130,6 +141,7 @@ public:
   void viewport_end();
 
 private:
+  void create_current_window(std::optional<float2> pos, float2 extent, Backdrop const& backdrop) noexcept;
   void update_window_config(WindowConfig const& cfg) noexcept;
 
   void preprocess_render() noexcept;
@@ -143,11 +155,24 @@ private:
   //
   // misc
   //
-  std::unordered_map<StringID, WindowContext> _wnd_ctxs;
-  std::unordered_map<HWND, StringID>          _wnd_names;
+  struct WindowKey
+  {
+    WindowContext* owner{};
+    StringID       name{};
+
+    auto operator==(WindowKey const&) const noexcept -> bool = default;
+  };
+
+  struct WindowKeyHash
+  {
+    auto operator()(WindowKey const& key) const noexcept -> std::size_t { return hash(key.owner, key.name); }
+  };
+
+  std::unordered_map<WindowKey, WindowContext, WindowKeyHash> _wnd_ctxs;
+  std::unordered_map<HWND, WindowContext*>                    _wnd_handles;
 
   renderer::Window* _wnd{};
-  renderer::Window  _measurement_wnd;
+  std::deque<renderer::Window> _measurement_windows;
   WindowContext*    _wnd_ctx{};
   HWND              _fullscreen_window{};
   bool              _fullscreen_window_need_clear{};
@@ -159,6 +184,20 @@ private:
   bool   _can_hover_current_window{};
 
   std::move_only_function<void(float2)> _user_title_bar_draw_func;
+  std::move_only_function<bool()>       _close_requested_handler;
+  bool*                                 _is_window_closed_ptr{};
+
+  struct ParentWindowScope
+  {
+    renderer::Window*                     window;
+    WindowContext*                        context;
+    bool*                                 is_window_closed_ptr;
+    float2                                cursor_pos;
+    bool                                  can_hover;
+    std::move_only_function<void(float2)> title_bar;
+    std::move_only_function<bool()>       close_requested_handler;
+  };
+  std::vector<ParentWindowScope> _parent_windows;
 
 public:
   //

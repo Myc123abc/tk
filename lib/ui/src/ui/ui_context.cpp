@@ -60,52 +60,54 @@ void UIContext::destroy() noexcept
   g_wnd_mgr.close_fullscreen_window();
 }
 
-void UIContext::begin(StringID name, std::optional<float2> extent, std::optional<float2> pos, bool* is_closed, WindowConfig const& cfg) noexcept
+void UIContext::begin(StringID name, std::optional<float2> extent, std::optional<float2> pos, bool* is_closed, WindowConfig const& cfg, WindowContext* owner, bool modal) noexcept
 {
   err_if(_call_begin, "begin is called but end not be called");
-  _call_begin = true;
+  _call_begin           = true;
+  _is_window_closed_ptr = is_closed;
 
-  auto begin_auto_size_measurement = [&]
+  auto begin_measurement = [&]
   {
     auto cursor_pos = renderer::get_cursor_pos();
     auto monitor    = _wnd_ctx->init_pos
       ? renderer::Monitor{ Rect{ *_wnd_ctx->init_pos, *_wnd_ctx->init_pos + float2{ 1, 1 } } }
       : renderer::Monitor{ POINT{ cursor_pos.x, cursor_pos.y } };
     auto const initial_pos = _wnd_ctx->init_pos.value_or(float2{ cursor_pos.x, cursor_pos.y });
-    _measurement_wnd.init_logical(initial_pos.x, initial_pos.y, 1, 1, monitor.scale());
-    _measurement_wnd.cfg()                  = cfg;
-    _wnd                                    = &_measurement_wnd;
+    // Measure parent and subwindow content in separate logical windows.
+    auto const depth = _parent_windows.size();
+    if (_measurement_windows.size() <= depth)
+      _measurement_windows.resize(depth + 1);
+    auto& measurement = _measurement_windows[depth];
+    auto const initial_extent = _wnd_ctx->init_extent.value_or(float2{ 1, 1 });
+    measurement.init_logical(initial_pos.x, initial_pos.y, initial_extent.x, initial_extent.y, monitor.scale());
+    measurement.cfg()                       = cfg;
+    _wnd                                    = &measurement;
     _wnd_ctx->monitor_work_rect             = monitor.work_rect();
     _wnd_ctx->content_bounds                = {};
     _wnd_ctx->auto_size_waiting_for_content = false;
   };
 
-  // create window if not have
-  if (!_wnd_ctxs.contains(name))
+  auto const [it, inserted] = _wnd_ctxs.try_emplace(WindowKey{ owner, name });
+  _wnd_ctx = &it->second;
+  if (inserted)
   {
-    _wnd_ctx                = &_wnd_ctxs[name];
     _wnd_ctx->name          = name;
+    _wnd_ctx->owner         = owner;
+    _wnd_ctx->modal         = modal;
     _wnd_ctx->can_be_closed = is_closed;
     _wnd_ctx->auto_size     = !extent.has_value();
+    _wnd_ctx->init_extent   = extent;
     _wnd_ctx->init_pos      = pos;
+  }
+  else
+    err_if(_wnd_ctx->modal != modal, "window modality must stay the same while open");
 
-    if (_wnd_ctx->auto_size)
-      begin_auto_size_measurement();
-    else
-    {
-      _wnd_ctx->handle = g_wnd_mgr.create_window(pos, extent.value().x, extent.value().y, cfg.backdrop);
-      _wnd             = g_wnd_mgr.get_window(_wnd_ctx->handle);
-      _wnd_names.emplace(_wnd_ctx->handle, name);
-    }
-  }
-  else 
-  {
-    _wnd_ctx = &_wnd_ctxs[name];
-    if (_wnd_ctx->auto_size && _wnd_ctx->first_time_call)
-      begin_auto_size_measurement();
-    else
-      _wnd = g_wnd_mgr.get_window(_wnd_ctx->handle);
-  }
+  if (_wnd_ctx->handle)
+    _wnd = g_wnd_mgr.get_window(_wnd_ctx->handle);
+  else if (_wnd_ctx->init_extent && (!owner || owner->handle))
+    create_current_window(_wnd_ctx->init_pos, *_wnd_ctx->init_extent, cfg.backdrop);
+  else
+    begin_measurement();
   _wnd_ctx->is_called = true;
 
   update_window_config(cfg);
@@ -119,6 +121,7 @@ void UIContext::begin(StringID name, std::optional<float2> extent, std::optional
   _cursor_pos_on_window     = float2(_wnd->cursor_pos());
   _can_hover_current_window =
     _wnd->handle()                     &&
+    IsWindowEnabled(_wnd->handle())    &&
     cursor_on_window == _wnd->handle() &&
     !_wnd->is_move_from_maximize()     &&
     Rect{ 0, 0, _wnd->width(), _wnd->height() }.contains(_cursor_pos_on_window);
@@ -132,6 +135,62 @@ void UIContext::begin(StringID name, std::optional<float2> extent, std::optional
   _wnd_ctx->frame_data.clear();
   if (_wnd->is_fullscreen())
     _wnd->add_move_invalid_area({ 0, 0, static_cast<LONG>(_wnd->width()), static_cast<LONG>(_wnd->height()) });
+}
+
+void UIContext::create_current_window(std::optional<float2> pos, float2 extent, Backdrop const& backdrop) noexcept
+{
+  auto const owner_handle = _wnd_ctx->owner ? _wnd_ctx->owner->handle : nullptr;
+  _wnd_ctx->handle = g_wnd_mgr.create_window(pos, extent.x, extent.y, backdrop, owner_handle);
+  _wnd             = g_wnd_mgr.get_window(_wnd_ctx->handle);
+  _wnd_handles.emplace(_wnd_ctx->handle, _wnd_ctx);
+
+  if (_wnd_ctx->modal)
+  {
+    auto& owner = *_wnd_ctx->owner;
+    if (++owner.modal_children == 1)
+      EnableWindow(owner.handle, FALSE);
+  }
+}
+
+void UIContext::begin_sub(StringID name, std::optional<float2> extent, std::optional<float2> pos, bool* is_closed, SubWindowConfig const& cfg) noexcept
+{
+  check_draw();
+  err_if(draw_title_bar || !_scissor_area_stack.empty() || !_viewport_stack.empty() || _custom_transform_depth || !_id_stack.empty(),
+    "begin_sub requires the parent window body and balanced drawing scopes");
+  err_if(is_closed && is_closed == _is_window_closed_ptr, "begin_sub requires a separate is_closed flag");
+
+  auto& parent = *_wnd_ctx;
+  _parent_windows.push_back({ _wnd, &parent, _is_window_closed_ptr, _cursor_pos_on_window,
+                              _can_hover_current_window, std::exchange(_user_title_bar_draw_func, {}),
+                              std::exchange(_close_requested_handler, {}) });
+  if (!pos) pos = float2(_wnd->pos()) + float2{ 24, 36 };
+  _call_begin = false;
+  begin(name, extent, pos, is_closed, cfg.window, &parent, cfg.modal);
+}
+
+void UIContext::end_sub(bool close) noexcept
+{
+  err_if(_parent_windows.empty(), "end_sub called without begin_sub");
+  auto& parent = _parent_windows.back();
+
+  auto* const is_closed = _is_window_closed_ptr;
+  end();
+  if (close)
+  {
+    _wnd_ctx->is_closed = true;
+    _wnd_ctx->is_called = false;
+  }
+  if (is_closed && _wnd_ctx->is_closed) *is_closed = true;
+
+  _wnd                      = parent.window;
+  _wnd_ctx                  = parent.context;
+  _is_window_closed_ptr     = parent.is_window_closed_ptr;
+  _cursor_pos_on_window     = parent.cursor_pos;
+  _can_hover_current_window = parent.can_hover && IsWindowEnabled(_wnd_ctx->handle);
+  _user_title_bar_draw_func = std::move(parent.title_bar);
+  _close_requested_handler  = std::move(parent.close_requested_handler);
+  _call_begin               = true;
+  _parent_windows.pop_back();
 }
 
 void UIContext::update_window_config(WindowConfig const& cfg) noexcept
@@ -182,9 +241,13 @@ void UIContext::end() noexcept
   err_if(!_viewport_stack.empty(), "viewport_begin is called but viewport_end not be called");
   err_if(_custom_transform_depth != 0, "transform_end not be called");
   err_if(!_id_stack.empty(), "push_id is called but pop_id not be called");
-  if (_wnd_ctx->auto_size && _wnd_ctx->first_time_call && !_wnd_ctx->auto_size_waiting_for_content)
+  if (_wnd_ctx->auto_size && !_wnd_ctx->handle && !_wnd_ctx->auto_size_waiting_for_content &&
+      (!_wnd_ctx->owner || _wnd_ctx->owner->handle))
   {
-    auto desired    = _wnd_ctx->content_bounds.right_bottom() + float2{ 0.f, is_use_title_bar_now() ? Title_Bar_Height : 0.f };
+    auto padding = _wnd->cfg().auto_size_padding;
+    auto desired = _wnd_ctx->content_bounds.right_bottom() + float2{ std::max(0.f, padding.x), std::max(0.f, padding.y) };
+    if (is_use_title_bar_now()) desired.y += Title_Bar_Height;
+
     auto max_extent = float2
     {
       (_wnd_ctx->monitor_work_rect.width()  - _wnd->shadow_thickness() * 2) / _wnd->scale(),
@@ -193,17 +256,28 @@ void UIContext::end() noexcept
     desired.x = std::min(desired.x, max_extent.x);
     desired.y = std::min(desired.y, max_extent.y);
 
-    _wnd_ctx->handle = g_wnd_mgr.create_window(_wnd_ctx->init_pos, desired.x, desired.y, _wnd->cfg().backdrop);
-    _wnd             = g_wnd_mgr.get_window(_wnd_ctx->handle);
-    _wnd_names.emplace(_wnd_ctx->handle, _wnd_ctx->name);
-    _wnd->cfg() = _measurement_wnd.cfg();
+    auto const cfg = _wnd->cfg();
+    create_current_window(_wnd_ctx->init_pos, desired, cfg.backdrop);
+    _wnd->cfg() = cfg;
   }
-  if (_wnd_ctx->first_time_call && !_wnd_ctx->auto_size_waiting_for_content)
+  if (_wnd_ctx->handle)
     _wnd_ctx->first_time_call = false;
   if (is_use_title_bar_now())
     add_title_bar();
+
+  _wnd_ctx->handles_close_requests = static_cast<bool>(_close_requested_handler);
+  if (std::exchange(_wnd_ctx->close_requested, false) && !_wnd_ctx->is_closed)
+  {
+    auto handler = std::exchange(_close_requested_handler, {});
+    _wnd_ctx->is_closed = !handler || handler();
+  }
+  if (_is_window_closed_ptr && _wnd_ctx->is_closed)
+    *_is_window_closed_ptr = true;
+
   _user_title_bar_draw_func = {};
-  _call_begin = false;
+  _close_requested_handler = {};
+  _is_window_closed_ptr    = {};
+  _call_begin              = {};
 }
 
 void UIContext::register_item(Rect rect) noexcept
@@ -220,6 +294,25 @@ void UIContext::draw_on_title_bar(std::move_only_function<void(float2)>&& func) 
   _user_title_bar_draw_func = std::move(func);
 }
 
+void UIContext::on_close_requested(std::move_only_function<bool()>&& handler) noexcept
+{
+  err_if(!handler, "on_close_requested handler is empty");
+  err_if(static_cast<bool>(_close_requested_handler), "on_close_requested can only be called once per window update");
+  _close_requested_handler = std::move(handler);
+}
+
+void UIContext::request_window_close(HWND handle) noexcept
+{
+  auto const it = _wnd_handles.find(handle);
+  if (it == _wnd_handles.end()) return;
+
+  auto& ctx = *it->second;
+  if (ctx.handles_close_requests)
+    ctx.close_requested = true;
+  else
+    ctx.is_closed = true;
+}
+
 void UIContext::check_draw() const noexcept
 {
   err_if(!_call_begin, "not called begin to draw something");
@@ -227,25 +320,46 @@ void UIContext::check_draw() const noexcept
 
 void UIContext::close_window() noexcept
 {
-  std::erase_if(_wnd_ctxs, [this](auto& pair)
+  auto closing = std::vector<std::pair<std::size_t, WindowKey>>{};
+  for (auto const& [key, ctx] : _wnd_ctxs)
   {
-    auto& ctx = pair.second;
-    if (ctx.is_called)
+    auto keep  = ctx.is_called;
+    auto depth = 0uz;
+    for (auto owner = ctx.owner; owner; owner = owner->owner)
     {
-      ctx.is_called = false;
-      return false;
+      keep &= owner->is_called;
+      ++depth;
     }
-    else
+    if (!keep) closing.emplace_back(depth, key);
+  }
+
+  // Retire owned windows before Windows destroys them with their owner.
+  std::ranges::sort(closing, std::greater{}, &std::pair<std::size_t, WindowKey>::first);
+  for (auto const& [depth, key] : closing)
+  {
+    auto const it = _wnd_ctxs.find(key);
+    auto& ctx = it->second;
+    if (ctx.handle)
     {
-      if (ctx.handle)
+      if (ctx.modal)
       {
-        _wnd_names.erase(ctx.handle);
-        g_wnd_mgr.close_window(ctx.handle);
+        auto& owner = *ctx.owner;
+        if (--owner.modal_children == 0)
+        {
+          EnableWindow(owner.handle, TRUE);
+          if (owner.is_called && GetForegroundWindow() == ctx.handle)
+            SetActiveWindow(owner.handle);
+        }
       }
-      cursor_on_window = {};
-      return true;
+      _wnd_handles.erase(ctx.handle);
+      g_wnd_mgr.close_window(ctx.handle);
     }
-  });
+    cursor_on_window = {};
+    _wnd_ctxs.erase(it);
+  }
+
+  for (auto& ctx : _wnd_ctxs | std::views::values)
+    ctx.is_called = false;
 }
 
 void UIContext::fullscreen_window() noexcept
@@ -273,7 +387,7 @@ void UIContext::render() noexcept
   // process window render datas
   for (auto& wnd_ctx : _wnd_ctxs | std::views::values)
   {
-    if (!wnd_ctx.handle) continue;
+    if (!wnd_ctx.handle || (wnd_ctx.owner && !IsWindowVisible(wnd_ctx.handle))) continue;
 
     auto handle = wnd_ctx.handle;
     auto data   = &wnd_ctx.frame_data;
@@ -540,6 +654,11 @@ void UIContext::add_title_bar() noexcept
   auto w     = _wnd->width()  / scale;
   auto h     = _wnd->height() / scale;
 
+  auto const& cfg          = _wnd->cfg();
+  auto const show_maximize = cfg.display_maximize_button && !cfg.no_resize;
+  auto const btn_count     = cfg.display_minimize_button + show_maximize + cfg.display_close_button;
+  auto const buttons_x     = w - btn_width * btn_count;
+
   set_render_pos(0, 0);
 
   draw_title_bar = true;
@@ -547,24 +666,23 @@ void UIContext::add_title_bar() noexcept
   ui::rectangle({}, { w, btn_height }, background_color);
   ui::add_move_invalid_area({ 0, btn_height }, { w, h });
 
-  auto handle = _wnd->handle();
-
   // title bar, can be double click to maximize window
-  if (button("tk::ui::title_bar", 0, 0, w, btn_height, false).double_click && !_wnd->cfg().no_resize)
+  if (button("tk::ui::title_bar", 0, 0, w, btn_height, false).double_click && !cfg.no_resize)
     _wnd->is_maximized() ? _wnd->restore() : _wnd->maximize();
 
   // user title bar draw
   if (_user_title_bar_draw_func)
-    _user_title_bar_draw_func({ std::max(0.f, w - btn_width * 3), btn_height });
+    _user_title_bar_draw_func({ std::max(0.f, buttons_x), btn_height });
 
   // minimize button
-  if (button("tk::ui::title_bar_minimize_button", w - btn_width * 3, 0, btn_width, btn_height, background_color, btn_hovered_color, btn_mouse_down_color,
+  if (cfg.display_minimize_button && button("tk::ui::title_bar_minimize_button", buttons_x, 0, btn_width, btn_height, background_color, btn_hovered_color, btn_mouse_down_color,
     [] (float width, float height, Color col) { ui::line({ 0, height / 2 }, { width, height / 2 }, col, 1); },
     icon_width, icon_height, 0x395063ff, 0x395063ff))
     _wnd->minimize();
 
   // maximize / restore button
-  if (button("tk::ui::title_bar_maximize_restore_button", w - btn_width * 2, 0, btn_width, btn_height, background_color, btn_hovered_color, btn_mouse_down_color,
+  auto const maximize_x = w - btn_width * (1 + cfg.display_close_button);
+  if (show_maximize && button("tk::ui::title_bar_maximize_restore_button", maximize_x, 0, btn_width, btn_height, background_color, btn_hovered_color, btn_mouse_down_color,
     [&] (float width, float height, Color col)
     {
       if (_wnd->is_maximized())
@@ -579,19 +697,20 @@ void UIContext::add_title_bar() noexcept
       else
         ui::rectangle({}, { width, height }, col, 1);
     },
-    icon_width, icon_height, 0x395063ff, 0x395063ff) && !_wnd->cfg().no_resize)
+    icon_width, icon_height, 0x395063ff, 0x395063ff))
       _wnd->is_maximized() ? _wnd->restore() : _wnd->maximize();
 
   // close button
-  if (button("tk::ui::title_bar_close_button", w - btn_width, 0, btn_width, btn_height, background_color, close_btn_hovered_color, close_btn_mouse_down_color,
+  if (cfg.display_close_button && button("tk::ui::title_bar_close_button", w - btn_width, 0, btn_width, btn_height, background_color, close_btn_hovered_color, close_btn_mouse_down_color,
     [] (float width, float height, Color col)
     {
       ui::line({}, { width, height }, col);
       ui::line({ width, 0 }, { 0, height }, col);
     }, icon_width, icon_height, 0x395063ff, 0xffffffff))
-    _wnd_ctx->is_closed = true;
+    _wnd_ctx->close_requested = true;
 
-  ui::add_move_invalid_area({ w - btn_width * 3, 0 }, { w, btn_height });
+  if (btn_count)
+    ui::add_move_invalid_area({ buttons_x, 0 }, { w, btn_height });
   draw_title_bar = false;
 }
 
@@ -600,6 +719,9 @@ auto UIContext::get_id(StringID name) const noexcept -> size_t
   // pushed ids already contain the window handle, so the top of the stack is a full seed
   if (!_id_stack.empty())
     return hash(_id_stack.back(), name);
+  // Use the scoped window name until auto-size measurement creates its HWND.
+  if (!_wnd_ctx->handle)
+    return hash(_wnd_ctx->owner, _wnd_ctx->name, name);
   return hash(_wnd_ctx->handle, name);
 }
 
