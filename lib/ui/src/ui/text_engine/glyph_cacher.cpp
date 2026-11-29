@@ -26,6 +26,7 @@ constexpr auto Cache_Path              = StringLiteral{ ".cache\\glyphs.bin" };
 constexpr auto Magic_Text              = StringID{ "tk::ui::glyph_cacher::glyph_cache_file" };
 constexpr auto Write_Batch_Size        = 256uz;
 constexpr auto Recent_Glyph_Byte_Limit = 16uz * 1024 * 1024;
+constexpr auto Preload_Decode_Workers  = 4uz;
 
 auto retained_bytes(GlyphCacheField const& glyph) noexcept -> std::size_t
 {
@@ -50,11 +51,14 @@ auto GlyphCacher::preload() noexcept -> Task<>
 {
   _file = co_await g_file_sys.open(Cache_Path);
   if (_file->size())
-    co_await g_thread_pool.run([this]
+  {
+    auto const compressed = std::span<uint8 const>{ _file->data(), _file->size() };
+    auto data = co_await g_compressor.decompression_zstd_parallel(compressed, Preload_Decode_Workers);
+    co_await g_thread_pool.run([this, data = std::move(data)] mutable
     {
-      auto data = g_compressor.decompression({ _file->data(), _file->size() });
       deserialize(data);
     });
+  }
 }
 
 void GlyphCacher::deserialize(std::span<uint8> data) noexcept
