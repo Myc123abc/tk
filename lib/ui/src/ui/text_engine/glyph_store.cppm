@@ -27,6 +27,7 @@ public:
   void destroy() noexcept;
 
   auto emplace(GlyphKey key) noexcept -> bool;
+  void preload(GlyphKey key) noexcept;
   void add_glyph_cache(GlyphKey key) noexcept;
   auto update(FontRegistry const& fonts) noexcept -> bool;
   auto cache_progress() const noexcept -> GlyphCacheProgress;
@@ -39,11 +40,12 @@ public:
   auto atlas(uint index) const noexcept { return _glyph_atlas[index]; }
 
 private:
+  void queue_glyph(GlyphKey key, GlyphKeySet& requests) noexcept;
   auto calc_glyph_pos(float2 extent) noexcept -> std::pair<uint, float2>;
   void submit_bitmap_generation_tasks(FontRegistry const& fonts) noexcept;
   void submit_cache_generation_task(FontRegistry const& fonts) noexcept;
-  auto upload_bitmaps() noexcept -> bool;
-  auto upload_cached_bitmaps(FontRegistry const& fonts) noexcept -> bool;
+  auto upload_bitmaps(std::size_t& preload_budget) noexcept -> bool;
+  auto upload_cached_bitmaps(FontRegistry const& fonts, GlyphKeySet& requests, std::size_t* preload_budget = nullptr) noexcept -> bool;
   void upload_bitmaps(PendingCopyGlyphsInfoType const& info) noexcept;
   static void retain_bitmaps(PendingCopyGlyphsInfoType& destination, PendingCopyGlyphsInfoType&& source) noexcept;
 
@@ -51,6 +53,10 @@ private:
   GlyphKeyMap<GlyphInfo>                       _glyph_infos;
   GlyphKeySet                                  _unuploaded_glyphs;
   GlyphKeySet                                  _ungenerated_glyphs;
+  GlyphKeySet                                  _preload_glyphs;
+  GlyphKeySet                                  _preload_cache_requests;
+  GlyphKeySet                                  _preload_ungenerated;
+  std::vector<MSDFBitmap>                      _deferred_preload_bitmaps;
   GlyphKeySet                                  _cache_ungenerated_glyphs;
   GlyphKeySet                                  _cache_generating_glyphs;
   GlyphKeySet                                  _cache_visible_glyphs;

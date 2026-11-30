@@ -3,6 +3,7 @@ module;
 #include <string>
 #include <cstddef>
 #include <expected>
+#include <memory>
 #include <span>
 #include <vector>
 #include <optional>
@@ -76,6 +77,29 @@ struct TextResult
 {
   float2 extent;
   float  ascender{};
+};
+
+/**
+ * Queue scene text on the UI thread after loading its fonts. Use the same text
+ * and font settings for drawing. Keep calling tk::update() until ready().
+ */
+class GlyphUploadBatch
+{
+public:
+  GlyphUploadBatch()                   noexcept;
+  ~GlyphUploadBatch()                  noexcept;
+  GlyphUploadBatch(GlyphUploadBatch&&) noexcept;
+  auto operator=(GlyphUploadBatch&&)   noexcept -> GlyphUploadBatch&;
+
+  // Queue glyphs over several frames. Text submitted for drawing takes priority.
+  void add(std::string_view text, TextConfig const& cfg = {}) noexcept;
+
+  // All requested glyphs can be used by the renderer, including queued GPU copies.
+  auto ready() const noexcept -> bool;
+
+private:
+  struct State;
+  std::unique_ptr<State> _state;
 };
 
 /**

@@ -1,6 +1,7 @@
 module;
 
 #include <expected>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -15,11 +16,34 @@ import tk.rect;
 import tk.string_id;
 import tk.ui.context;
 import tk.ui.text.engine;
+import tk.ui.text.font;
 import tk.ui.text.ideographs;
 import tk.error_handling;
 import tk.unicode;
 
 namespace tk::ui {
+
+struct GlyphUploadBatch::State
+{
+  GlyphKeySet glyphs;
+};
+
+GlyphUploadBatch::GlyphUploadBatch()                   noexcept                      = default;
+GlyphUploadBatch::~GlyphUploadBatch()                  noexcept                      = default;
+GlyphUploadBatch::GlyphUploadBatch(GlyphUploadBatch&&) noexcept                      = default;
+auto GlyphUploadBatch::operator=(GlyphUploadBatch&&)   noexcept -> GlyphUploadBatch& = default;
+
+void GlyphUploadBatch::add(std::string_view text, TextConfig const& cfg) noexcept
+{
+  if (text.empty()) return;
+  if (!_state) _state = std::make_unique<State>();
+  g_text_engine.queue_glyph_uploads(text, cfg, _state->glyphs);
+}
+
+auto GlyphUploadBatch::ready() const noexcept -> bool
+{
+  return !_state || g_text_engine.glyph_uploads_ready(_state->glyphs);
+}
 
 auto load_font(std::string const& path) noexcept -> std::expected<FontInfo, FontLoadErrorType>
 {

@@ -59,6 +59,8 @@ public:
   auto load_font(std::string const& path) noexcept -> std::expected<FontInfo, FontLoadErrorType>;
   auto load_fonts(std::span<std::string const> paths) noexcept -> std::vector<std::expected<FontInfo, FontLoadErrorType>>;
   void cache_glyphs(std::string_view text, std::string_view family, FontStyle style, bool shape_text) noexcept;
+  void queue_glyph_uploads(std::string_view text, TextConfig const& cfg, GlyphKeySet& glyphs) noexcept;
+  auto glyph_uploads_ready(GlyphKeySet const& glyphs) const noexcept -> bool;
 
   using ParseResultPool       = ObjectPool<ParseResult, 32, TextParseResultHandleTag>;
   using TextParseResultHandle = ui::TextParseResultHandle;
@@ -92,6 +94,7 @@ private:
   using ParseResultMap        = std::unordered_map<uint64, TextParseResultHandle>;
   using MissingTextCacheIDs   = std::vector<TextCacheIDs>;
 
+  auto shape_glyphs(std::string_view text, FontStyleKey style, TextDirection direction, auto&& consume) noexcept -> ResolvedText;
   void queue_pending_missing_glyphs() noexcept;
   void reload_missing_glyphs() noexcept;
   void remove_missing_glyphs(FontStyleKey key) noexcept;

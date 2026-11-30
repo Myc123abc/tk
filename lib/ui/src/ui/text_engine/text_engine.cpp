@@ -124,25 +124,15 @@ auto TextEngine::try_to_get_parse_result(uint64 text_id, uint64 direction_fallba
   return {};
 }
 
-auto TextEngine::parse(StringLiteral text, std::string_view family, FontStyle style, TextDirection direction, float tracking, float limit_len) noexcept -> TextParseResultHandle
+auto TextEngine::shape_glyphs(std::string_view text, FontStyleKey style, TextDirection direction, auto&& consume) noexcept -> ResolvedText
 {
-  assert(!text.empty());
-
-  auto id = get_text_id(text, family, style, direction, tracking, limit_len);
-  auto const direction_fallback_id     = hash(text.id(), direction);
-  auto const any_direction_fallback_id = text.id();
-  if (auto result = try_to_get_parse_result(id, direction_fallback_id, any_direction_fallback_id))
-    return *result;
-
-  auto result          = ParseResult{ text.view(), direction };
-  auto glyph_style_key = FontStyleKey(family, style);
   // Resolve by grapheme cluster so ZWJ emoji and variation sequences never
   // split across fonts before HarfBuzz sees them.
-  auto resolved        = _font_registry.resolve(text.view(), glyph_style_key);
+  auto resolved = _font_registry.resolve(text, style);
   for (auto const& run : resolved.runs)
   {
-    auto const cluster_offset = static_cast<uint>(run.text.data() - text.view());
-    auto font = run.font ? run.font : _font_registry.notdef_font();
+    auto const cluster_offset = static_cast<uint>(run.text.data() - text.data());
+    auto       font           = run.font ? run.font : _font_registry.notdef_font();
 
     auto const notdef        = !run.font;
     auto const shaped_glyphs = notdef
@@ -152,11 +142,44 @@ auto TextEngine::parse(StringLiteral text, std::string_view family, FontStyle st
     {
       auto const glyph_index = notdef ? 0u : glyph.glyph_index;
       auto const key         = GlyphKey{ font->key(), glyph_index };
-      result.emplace_back(glyph, cluster_offset, key);
-      if (_glyph_store.emplace(key))
-        result.generating_glyph_info_keys.emplace(key);
+      consume(glyph, cluster_offset, key);
     }
   }
+  return resolved;
+}
+
+void TextEngine::queue_glyph_uploads(std::string_view text, TextConfig const& cfg, GlyphKeySet& glyphs) noexcept
+{
+  shape_glyphs(text, FontStyleKey(cfg.family, cfg.style), cfg.direction, [&](auto const&, uint, GlyphKey key)
+  {
+    if (!_glyph_store.contains(key) && glyphs.emplace(key).second)
+      _glyph_store.preload(key);
+  });
+}
+
+auto TextEngine::glyph_uploads_ready(GlyphKeySet const& glyphs) const noexcept -> bool
+{
+  return std::ranges::all_of(glyphs, [&](auto const& key) { return _glyph_store.contains(key); });
+}
+
+auto TextEngine::parse(StringLiteral text, std::string_view family, FontStyle style, TextDirection direction, float tracking, float limit_len) noexcept -> TextParseResultHandle
+{
+  assert(!text.empty());
+
+  auto       id                        = get_text_id(text, family, style, direction, tracking, limit_len);
+  auto const direction_fallback_id     = hash(text.id(), direction);
+  auto const any_direction_fallback_id = text.id();
+  if (auto result = try_to_get_parse_result(id, direction_fallback_id, any_direction_fallback_id))
+    return *result;
+
+  auto result          = ParseResult{ text.view(), direction };
+  auto glyph_style_key = FontStyleKey(family, style);
+  auto resolved        = shape_glyphs(text.view(), glyph_style_key, direction, [&](auto const& glyph, uint cluster_offset, GlyphKey key)
+  {
+    result.emplace_back(glyph, cluster_offset, key);
+    if (_glyph_store.emplace(key))
+      result.generating_glyph_info_keys.emplace(key);
+  });
 
   if (resolved.has_missing_glyphs)
     _cached_texts_with_missing_glyphs[glyph_style_key].emplace_back(id, direction_fallback_id, any_direction_fallback_id);
