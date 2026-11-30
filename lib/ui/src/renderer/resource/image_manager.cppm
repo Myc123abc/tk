@@ -2,7 +2,9 @@ module;
 
 #include <dxgi1_6.h>
 
+#include <deque>
 #include <expected>
+#include <memory>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -47,47 +49,75 @@ public:
     _pool.free(handle);
   }
 
-  auto destroy() noexcept
-  {
-    for (auto handle : _loaded_images | std::views::values) destroy(handle);
-    for (auto handle : _tmp_imgs | std::views::keys) destroy(handle);
-    for (auto const& img : _blur_imgs | std::views::values) destroy(img.image);
-    for (auto img : _destroy_blur_imgs) destroy(img);
-  }
+  void destroy() noexcept;
 
   auto& operator[](ImageHandle handle) noexcept { return _pool[handle]; }
   auto get(ImageHandle handle) noexcept { return _pool.get(handle); }
 
   auto extent(std::string_view path) noexcept -> float2;
-  auto try_load(std::string_view path, uint w, uint h) noexcept -> std::expected<ImageHandle, ui::ImageLoadErrorType>;
+  auto try_load(std::string_view path, uint w, uint h, bool require_mipmaps = false) noexcept -> std::expected<ImageHandle, ui::ImageLoadErrorType>;
   void update() noexcept;
+  void image_copy_submitted(uint64 fence) noexcept;
 
   auto blur(ImageHandle handle, float2 ext, float sigma, uint cnt) noexcept -> ImageHandle;
   void tmp_img_used_finish(ImageHandle handle) noexcept;
 
 private:
-  void load(std::string_view path, uint width, uint height, void* data, bool use_mipmap) noexcept;
+  struct DecodeRequest
+  {
+    std::string path;
+    uint        width{}, height{};
+    bool        require_mipmaps{};
+    std::size_t reserved_bytes{};
+  };
+
+  auto try_start_decode(DecodeRequest& request, bool can_start) noexcept -> std::expected<bool, ui::ImageLoadErrorType>;
+  void update_image_uploads() noexcept;
   auto find_tmp_image(uint width, uint height, ImageFormat fmt, Flag<ImageType> types) noexcept -> ImageHandle;
 
 private:
   ImagePoolType _pool;
 
+  struct FreeImagePixels
+  {
+    void operator()(uint8* data) const noexcept;
+  };
+  using ImagePixels = std::unique_ptr<uint8, FreeImagePixels>;
+
   struct LoadResult
   {
-    void*       data{};
+    ImagePixels data;
     int         w{}, h{};
     std::string err_msg;
     bool        use_mipmap{};
+    std::size_t reserved_bytes{};
   };
   struct ImageInfo
   {
     uint2 extent;
     bool  use_mipmap{};
+    bool  uploading{};
   };
+  struct PendingUpload
+  {
+    std::string path;
+    ImagePixels pixels;
+    uint2       extent;
+    bool        use_mipmap{};
+    ImageHandle image;
+    uint        next_row{};
+    uint64      copy_fence{};
+    bool        mipmaps_queued{};
+  };
+
   std::unordered_map<std::string, Task<LoadResult>> _load_tasks;
   std::unordered_map<std::string, ImageHandle>      _loaded_images;
   std::unordered_map<std::string, ImageInfo>        _image_infos;
   std::unordered_map<std::string, std::string>      _decoded_failed_images;
+  std::deque<DecodeRequest>                         _pending_decodes;
+  std::deque<PendingUpload>                         _pending_uploads;
+  std::size_t                                       _pending_pixel_bytes{};
+  bool                                              _image_chunk_queued{};
 
   struct BlurImage
   {

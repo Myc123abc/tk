@@ -114,30 +114,15 @@ void UploadBuffer::upload(Command* cmd) noexcept
 void CopyEngine::update() noexcept
 {
   for (auto& slot : _slots)
-    if (_slots.is_idle(slot)) slot.data.upload_buf.trim();
+    if (_slots.is_idle(slot)) slot.data.trim();
 
-  auto slot = _slots.slot();
+  auto& upload_buf = _slots.slot()->data;
+  if (upload_buf.empty()) return;
+  upload_buf.upload(Engine::cmd());
+  g_img_mgr.image_copy_submitted(_slots.submit_slot());
 
-  auto& [upload_buf, moved_imgs] = slot->data;
-
-  if (upload_buf.empty() && moved_imgs.empty()) return;
-
-  auto cmd = Engine::cmd();
-
-  if (!upload_buf.empty()) upload_buf.upload(cmd);
-
-  for (auto [src, dst] : moved_imgs) cmd->copy(src, dst);
-  
-  _slots.submit_slot();
-
-  // remove glyphs after copy finished
+  // The CPU glyph data has been copied into the staging buffer.
   g_text_engine.clear_pending_copy_glyphs();
-
-  if (!moved_imgs.empty())
-    g_renderer.add_frame_render_complete_func([imgs = std::move(moved_imgs)] mutable
-    {
-      for (auto& [img, _] : imgs) g_img_mgr.destroy(img);
-    });
 
   if (_slots.acquire_slot()) _slots.slot()->data.init();
 }

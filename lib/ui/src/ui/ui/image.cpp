@@ -28,9 +28,9 @@ auto image(std::string_view path, float2 left_top, float2 right_bottom, uint8 al
   return g_ctx.image(path, left_top, right_bottom, alpha, cfg);
 }
 
-auto load_image(std::string_view path) noexcept -> std::expected<void, ImageLoadErrorType>
+auto load_image(std::string_view path, bool generate_mipmaps) noexcept -> std::expected<void, ImageLoadErrorType>
 {
-  return renderer::g_img_mgr.try_load(path, {}, {}).transform([](auto&&) {});
+  return renderer::g_img_mgr.try_load(path, {}, {}, generate_mipmaps).transform([](auto&&) {});
 }
 
 }

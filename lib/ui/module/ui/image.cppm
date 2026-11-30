@@ -47,9 +47,9 @@ struct ImageConfig
 auto image(std::string_view path, float2 left_top, float2 right_bottom, uint8 alpha = 0xff, std::optional<ImageConfig> cfg = {}) noexcept -> std::expected<void, ImageLoadErrorType>;
 
 /**
- * load image
- * @return false if image is unexist, or loading, or load failed
+ * Queue an image for loading. Keep calling tk::update() and poll this function.
+ * Success includes completion of any explicitly requested mipmaps.
  */
-auto load_image(std::string_view path) noexcept -> std::expected<void, ImageLoadErrorType>;
+auto load_image(std::string_view path, bool generate_mipmaps = false) noexcept -> std::expected<void, ImageLoadErrorType>;
 
 }

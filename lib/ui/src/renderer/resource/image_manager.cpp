@@ -3,19 +3,25 @@ module;
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
+#include <d3d12.h>
+
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <expected>
+#include <limits>
 #include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 module tk.renderer;
 
 import :image_manager;
 import :engine.copy_engine;
 import :engine.compute_engine;
+import tk.align;
 import tk.async;
 import tk.file_system;
 import tk.flag;
@@ -24,6 +30,51 @@ import tk.ui.image_error;
 using namespace tk::ui;
 
 namespace tk::renderer {
+
+namespace {
+
+constexpr auto Image_Upload_Bytes_Per_Update = 4uz * 1024 * 1024;
+constexpr auto Pending_Image_Pixel_Budget    = 64uz * 1024 * 1024;
+
+constexpr auto pixel_bytes(uint width, uint height) noexcept -> std::size_t
+{
+  return static_cast<std::size_t>(width) * height * 4;
+}
+
+constexpr auto can_reserve_pixels(std::size_t reserved, std::size_t requested) noexcept -> bool
+{
+  // Preserve support for oversized images by decoding them alone.
+  return !reserved || (reserved < Pending_Image_Pixel_Budget && requested <= Pending_Image_Pixel_Budget - reserved);
+}
+
+}
+
+void ImageManager::FreeImagePixels::operator()(uint8* data) const noexcept
+{
+  stbi_image_free(data);
+}
+
+void ImageManager::destroy() noexcept
+{
+  for (auto const& upload : _pending_uploads)
+    if (upload.image) destroy(upload.image);
+  for (auto const& [_, handle] : _loaded_images) destroy(handle);
+  for (auto const& [handle, _] : _tmp_imgs) destroy(handle);
+  for (auto const& [_, img] : _blur_imgs) destroy(img.image);
+  for (auto img : _destroy_blur_imgs) destroy(img);
+
+  _pending_uploads.clear();
+  _pending_decodes.clear();
+  _load_tasks.clear();
+  _loaded_images.clear();
+  _tmp_imgs.clear();
+  _blur_imgs.clear();
+  _destroy_blur_imgs.clear();
+  _image_infos.clear();
+  _decoded_failed_images.clear();
+  _image_chunk_queued  = false;
+  _pending_pixel_bytes = 0;
+}
 
 auto ImageManager::create(uint width , uint height, ImageFormat format, Flag<ImageType> types, bool use_mipmap) noexcept -> ImageHandle
 {
@@ -44,72 +95,92 @@ auto ImageManager::extent(std::string_view path) noexcept -> float2
   return _image_infos[path.data()].extent;
 }
 
-auto ImageManager::try_load(std::string_view path, uint width, uint height) noexcept -> std::expected<ImageHandle, ImageLoadErrorType>
+auto ImageManager::try_load(std::string_view path, uint width, uint height, bool require_mipmaps) noexcept -> std::expected<ImageHandle, ImageLoadErrorType>
 {
-  auto filename = path.data();
+  auto filename = std::string{ path };
+  auto loaded   = _loaded_images.find(filename);
+  auto info     = _image_infos.find(filename);
 
-  if (_decoded_failed_images.contains(filename))
+  if (loaded != _loaded_images.end())
+  {
+    assert(info != _image_infos.end());
+    auto const extent = info->second.extent;
+    auto const wants_mipmaps = require_mipmaps || (width && height && (width <= extent.x / 2 || height <= extent.y / 2));
+    if (info->second.use_mipmap || !wants_mipmaps)
+      return loaded->second;
+  }
+
+  auto loaded_image_or_error = [&](ImageLoadErrorType error) -> std::expected<ImageHandle, ImageLoadErrorType>
+  {
+    if (loaded != _loaded_images.end() && !require_mipmaps)
+      return loaded->second;
+    return std::unexpected(std::move(error));
+  };
+
+  if (auto failed = _decoded_failed_images.find(filename); failed != _decoded_failed_images.end())
   {
     if (g_file_sys.is_updated(filename))
-      _decoded_failed_images.erase(filename);
+      _decoded_failed_images.erase(failed);
     else
-      return std::unexpected(ImageLoadError::decode_failed{ _decoded_failed_images[filename] });
+      return loaded_image_or_error(ImageLoadError::decode_failed{ failed->second });
   }
 
-  if (_loaded_images.contains(filename))
+  if ((info != _image_infos.end() && info->second.uploading) || _load_tasks.contains(filename))
+    return loaded_image_or_error(ImageLoadError::loading{});
+
+  if (auto queued = std::ranges::find(_pending_decodes, filename, &DecodeRequest::path);
+      queued != _pending_decodes.end())
   {
-    // generate mipmap if render size is too small
-    assert(_image_infos.contains(filename));
-    auto& info = _image_infos[filename];
-    if (!info.use_mipmap)
-    {
-      auto ratio_x = static_cast<float>(width)  / info.extent.x;
-      auto ratio_y = static_cast<float>(height) / info.extent.y;
-      if (ratio_x > 0 && ratio_y > 0 && (ratio_x <= 0.5 || ratio_y <= 0.5))
-      {
-        info.use_mipmap = true;
-        
-        // get current image
-        auto  handle = _loaded_images[filename];
-        auto& img    = _pool[handle];
-
-        // resource is using, need to recreate resource
-        auto new_handle = create(img.width(), img.height(), img.format(), img.types(), true);
-        _loaded_images[filename] = new_handle;
-
-        // for new image with mipmap, we need to copy the old image's content to new image
-        g_copy_engine.move(handle, new_handle);
-      }
-    }
-    return _loaded_images[filename];
+    queued->require_mipmaps |= require_mipmaps;
+    return loaded_image_or_error(ImageLoadError::loading{});
   }
 
-  // load image if not loaded
-  if (!_load_tasks.contains(filename))
+  auto request = DecodeRequest{ std::move(filename), width, height, require_mipmaps };
+  auto started = try_start_decode(request, _pending_decodes.empty());
+  if (!started) return loaded_image_or_error(std::move(started.error()));
+  if (!*started) _pending_decodes.emplace_back(std::move(request));
+  return loaded_image_or_error(ImageLoadError::loading{});
+}
+
+auto ImageManager::try_start_decode(DecodeRequest& request, bool can_start) noexcept -> std::expected<bool, ImageLoadErrorType>
+{
+  auto file = g_file_sys.load(request.path);
+  if (!file)
+    return std::unexpected(file.error().visit(
+      [](FileLoadError::unexist) -> ImageLoadErrorType { return ImageLoadError::unexist{}; },
+      [](FileLoadError::loading) -> ImageLoadErrorType { return ImageLoadError::loading{}; }
+    ));
+
+  auto const* encoded = file.value()->data<stbi_uc>();
+  auto const  size    = file.value()->size();
+  int w{}, h{};
+  if (size > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
+      !stbi_info_from_memory(encoded, static_cast<int>(size), &w, &h, nullptr) || w <= 0 || h <= 0 ||
+      w > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION || h > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION)
   {
-    auto file = g_file_sys.load(path);
-    if (!file)
-      return std::unexpected(file.error().visit(
-        [](FileLoadError::unexist) -> ImageLoadErrorType { return ImageLoadError::unexist{}; },
-        [](FileLoadError::loading) -> ImageLoadErrorType { return ImageLoadError::loading{}; }
-      ));
-
-    _load_tasks.emplace(path, g_thread_pool.run([file = file.value(), width, height]
-    {
-      int w, h; 
-      std::string msg;
-      auto data = stbi_load_from_memory(file->data<stbi_uc>(), static_cast<int>(file->size()), reinterpret_cast<int*>(&w), reinterpret_cast<int*>(&h), nullptr, 4);
-      if (!data) msg = stbi_failure_reason();
-
-      auto ratio_x    = static_cast<float>(width) / w;
-      auto ratio_y    = static_cast<float>(height) / h;
-      auto use_mipmap = false;
-      if (ratio_x > 0 && ratio_y > 0) use_mipmap = ratio_x <= 0.5 || ratio_y <= 0.5;
-      return LoadResult{ data, w, h, msg, use_mipmap };
-    }));
+    auto const [it, _] = _decoded_failed_images.emplace(request.path, "Invalid image header or unsupported texture dimensions");
+    return std::unexpected(ImageLoadError::decode_failed{ it->second });
   }
+  auto const reserved_bytes = pixel_bytes(w, h);
+  request.reserved_bytes = reserved_bytes;
+  if (!can_start || !can_reserve_pixels(_pending_pixel_bytes, reserved_bytes))
+    return false;
 
-  return std::unexpected(ImageLoadError::loading{});
+  _pending_pixel_bytes += reserved_bytes;
+  _load_tasks.emplace(request.path, g_thread_pool.run([encoded, size, width = request.width, height = request.height,
+      require_mipmaps = request.require_mipmaps, reserved_bytes, expected_width = w, expected_height = h]
+  {
+    int w{}, h{};
+    auto data = ImagePixels{ stbi_load_from_memory(encoded, static_cast<int>(size), &w, &h, nullptr, 4) };
+    if (!data) return LoadResult{ .err_msg = stbi_failure_reason(), .reserved_bytes = reserved_bytes };
+    if (w != expected_width || h != expected_height)
+      return LoadResult{ .err_msg = "Image dimensions changed during decode", .reserved_bytes = reserved_bytes };
+
+    auto const use_mipmap = require_mipmaps ||
+      (width && height && (width <= static_cast<uint>(w) / 2 || height <= static_cast<uint>(h) / 2));
+    return LoadResult{ std::move(data), w, h, {}, use_mipmap, reserved_bytes };
+  }));
+  return true;
 }
 
 void ImageManager::update() noexcept
@@ -132,41 +203,98 @@ void ImageManager::update() noexcept
     g_renderer.add_frame_render_complete_func([imgs = std::move(_destroy_blur_imgs)]
       { for (auto img : imgs) g_img_mgr.destroy(img); });
 
-  // check images whether loeaded
+  // Collect decoded images before scheduling GPU uploads.
   for (auto it = _load_tasks.begin(); it != _load_tasks.end();)
   {
-    auto const& path = it->first;
-    if (_load_tasks[path.data()].is_completed())
+    if (it->second.is_completed())
     {
-      auto path_cpy = path;
-      auto task = std::move(_load_tasks[path_cpy]);
+      auto path = it->first;
+      auto [data, w, h, msg, use_mipmap, reserved_bytes] = it->second.take_result();
       it = _load_tasks.erase(it);
-      auto [data, w, h, msg, use_mipmap] = task.take_result();
       if (!data)
       {
-        auto res = _decoded_failed_images.emplace(path_cpy, msg);
+        _pending_pixel_bytes -= reserved_bytes;
+        auto res = _decoded_failed_images.emplace(std::move(path), std::move(msg));
         assert(res.second);
         continue;
       }
-      load(path_cpy, w, h, data, use_mipmap);
+      auto const extent = uint2{ w, h };
+      auto& info = _image_infos[path];
+      if (!_loaded_images.contains(path)) info.extent = extent;
+      info.uploading = true;
+      _pending_uploads.emplace_back(std::move(path), std::move(data), extent, use_mipmap);
     }
     else ++it;
   }
+  update_image_uploads();
+
+  // Let the oldest blocked request claim the next available budget.
+  while (!_pending_decodes.empty())
+  {
+    auto& request = _pending_decodes.front();
+    if (!can_reserve_pixels(_pending_pixel_bytes, request.reserved_bytes)) break;
+    auto started = try_start_decode(request, true);
+    if (started ? !*started : started.error().is<ImageLoadError::loading>()) break;
+    _pending_decodes.pop_front();
+  }
 }
 
-void ImageManager::load(std::string_view path, uint width, uint height, void* data, bool use_mipmap) noexcept
+void ImageManager::update_image_uploads() noexcept
 {
-  assert(!_loaded_images.contains(path.data()));
+  if (_pending_uploads.empty()) return;
+  auto& upload = _pending_uploads.front();
+  if (upload.copy_fence > g_copy_engine.fence_completed_value()) return;
 
-  auto handle = create(width, height, ImageFormat::rgba8_unorm, ImageType::srv, use_mipmap);
-  _loaded_images.emplace(path, handle);
+  if (upload.next_row == upload.extent.y)
+  {
+    if (!_pool[upload.image].mipmap_descs().empty())
+    {
+      if (!upload.mipmaps_queued)
+      {
+        g_comp_engine.add_generate_mipmap_image(upload.image);
+        upload.mipmaps_queued = true;
+      }
+      return;
+    }
+    if (auto it = _loaded_images.find(upload.path); it != _loaded_images.end())
+    {
+      auto old = std::exchange(it->second, upload.image);
+      g_renderer.add_frame_render_complete_func([this, old] { destroy(old); });
+    }
+    else
+      _loaded_images.emplace(upload.path, upload.image);
+    _image_infos.at(upload.path) = { upload.extent, upload.use_mipmap };
+    _pending_uploads.pop_front();
+    return;
+  }
 
-  if (_image_infos.contains(path.data()))
-    _image_infos[path.data()].use_mipmap = use_mipmap;
-  else
-    _image_infos[path.data()] = { { width, height }, use_mipmap };
+  if (!upload.image)
+  {
+    upload.image = _pool.alloc();
+    _pool[upload.image].init(upload.extent.x, upload.extent.y, ImageFormat::rgba8_unorm, ImageType::srv, upload.use_mipmap);
+  }
+  auto const row_pitch = upload.extent.x * 4;
+  auto const padded_pitch = align(row_pitch, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
+  auto const rows = static_cast<uint>(std::min<std::size_t>(upload.extent.y - upload.next_row,
+    std::max(1uz, Image_Upload_Bytes_Per_Update / padded_pitch)));
+  auto const pixels = upload.pixels.get() + static_cast<std::size_t>(upload.next_row) * row_pitch;
+  g_copy_engine.copy(std::vector{ BitmapCopyInfo{ { pixels, upload.extent.x, rows, row_pitch }, { 0, upload.next_row } } }, upload.image);
+  upload.next_row += rows;
+  _image_chunk_queued = true;
+}
 
-  g_copy_engine.copy({ width, height, 4, data, true }, handle);
+void ImageManager::image_copy_submitted(uint64 fence) noexcept
+{
+  if (!_image_chunk_queued) return;
+  auto& upload = _pending_uploads.front();
+  upload.copy_fence = fence;
+  // The final chunk now lives in GPU staging memory.
+  if (upload.next_row == upload.extent.y)
+  {
+    upload.pixels.reset();
+    _pending_pixel_bytes -= pixel_bytes(upload.extent.x, upload.extent.y);
+  }
+  _image_chunk_queued = false;
 }
 
 auto ImageManager::blur(ImageHandle handle, float2 ext, float sigma, uint cnt) noexcept -> ImageHandle

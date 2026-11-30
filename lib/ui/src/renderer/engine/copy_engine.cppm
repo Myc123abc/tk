@@ -80,40 +80,20 @@ public:
   {
     auto slot = _slots.slot();
     assert(slot && _slots.is_idle(slot));
-    slot->data.upload_buf.add_image(image, std::move(bitmap));
+    slot->data.add_image(image, std::move(bitmap));
   }
 
   void copy(std::vector<BitmapCopyInfo>&& infos, ImageHandle img) noexcept
   {
     auto slot = _slots.slot();
     assert(slot && _slots.is_idle(slot));
-    slot->data.upload_buf.add_image(img, std::move(infos));
-  }
-
-  void move(ImageHandle src, ImageHandle dst) noexcept
-  {
-    auto slot = _slots.slot();
-    assert(slot && _slots.is_idle(slot));
-    slot->data.moved_imgs.emplace_back(src, dst);
+    slot->data.add_image(img, std::move(infos));
   }
 
   void update() noexcept;
 
 private:
-  struct MovedImage
-  {
-    ImageHandle src;
-    ImageHandle dst;
-  };
-  struct SlotData
-  {
-    UploadBuffer            upload_buf;
-    std::vector<MovedImage> moved_imgs;
-
-    void init() noexcept { upload_buf.init(); }
-    void destroy() noexcept { upload_buf.destroy(); }
-  };
-  Slots<D3D12_COMMAND_LIST_TYPE_COPY, SlotData> _slots;
+  Slots<D3D12_COMMAND_LIST_TYPE_COPY, UploadBuffer> _slots;
 };
 
 auto& g_copy_engine = CopyEngine::instance();
