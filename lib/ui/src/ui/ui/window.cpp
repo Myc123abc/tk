@@ -6,6 +6,7 @@ module;
 
 module tk.ui;
 
+import :geometry;
 import :window;
 import tk.base;
 import tk.renderer;
@@ -41,9 +42,14 @@ void begin_sub(StringID name, std::optional<float2> extent, std::optional<float2
   g_ctx.begin_sub(name, extent, pos, is_closed, cfg);
 }
 
-void end_sub(bool close) noexcept
+void end_sub() noexcept
 {
-  g_ctx.end_sub(close);
+  g_ctx.end_sub();
+}
+
+void set_background(Color color) noexcept
+{
+  rectangle({}, window_drawable_extent(), color);
 }
 
 void add_move_invalid_area(float2 left_top, float2 right_bottom) noexcept

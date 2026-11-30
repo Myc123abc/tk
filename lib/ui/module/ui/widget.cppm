@@ -33,10 +33,6 @@ struct ButtonState
 /**
  * a button feature can custom shape
  * @param name name cannot be duplicate in the window
- * @param x
- * @param y
- * @param width
- * @param height
  * @param blocks_window_move whether pressing the button prevents window dragging
  * @return button state
  */
@@ -45,13 +41,6 @@ auto button(StringID name, float x, float y, float width, float height, bool blo
 /**
  * normal button
  * @param name name cannot be duplicate in the window
- * @param x
- * @param y
- * @param width
- * @param height
- * @param color
- * @param hover_color
- * @param click_color
  * @return button state
  */
 auto button(
@@ -64,23 +53,24 @@ auto button(
   Color    hover_color,
   Color    click_color = {}) noexcept -> ButtonState;
 
+// Draw a button with a centered text label.
+auto button_text(
+  StringID      name,
+  StringLiteral label,
+  float2        pos,
+  float2        extent,
+  float         text_size,
+  Color         text_color,
+  Color         color,
+  Color         hover_color,
+  Color         click_color = {}) noexcept -> ButtonState;
+
 /**
  * draw a button, can draw an icon in the center of button
  * default have a color lerp animation when cursor hover on button and leave on it
  * @param name name cannot be duplicate in the window
- * @param x
- * @param y
- * @param width
- * @param height
- * @param button_color
- * @param button_hover_color
- * @param mouse_down_color
  * @param icon_update_func the function be called for draw icon by ui draw api,
  *                         Color is used for icon color lerp changed,
- * @param icon_width
- * @param icon_height
- * @param icon_color
- * @param icon_hover_color
  * @return button state
  */
 auto button(
@@ -115,11 +105,6 @@ struct CheckBoxConfig
 
 /**
  * draw a checkbox.
- * @param name
- * @param pos
- * @param extent
- * @param is_checked
- * @param cfg checkbox config
  * @return checked value
  */
 auto check_box(StringID name, float2 pos, float extent, bool& is_checked, CheckBoxConfig const& cfg = {}) noexcept -> bool;
@@ -127,10 +112,7 @@ auto check_box(StringID name, float2 pos, float extent, bool& is_checked, CheckB
 /**
  * Draw a checkbox with text on its right.
  * @param name name cannot be duplicate in the window
- * @param label displayed text
  * @param pos left top of the entire control
- * @param is_checked checked state
- * @param cfg checkbox config
  * @return extent of the checkbox and label
  */
 auto check_box(StringID name, StringLiteral label, float2 pos, bool& is_checked, CheckBoxConfig const& cfg = {}) noexcept -> float2;
@@ -164,14 +146,9 @@ struct SliderConfig
  * draw a slider.
  * horizontal grows left to right, vertical grows bottom to top, reverse flips it
  * @param name name cannot be duplicate in the window
- * @param x
- * @param y
- * @param width
- * @param height
  * @param beg minimum value
  * @param end maximum value
  * @param v slider value, clamped to [beg, end]
- * @param cfg slider config
  * @return whether the slider was released after dragging
  */
 auto slider(StringID name, float x, float y, float width, float height, float beg, float end, float& v, SliderConfig const& cfg) noexcept -> bool;
@@ -210,7 +187,6 @@ struct SelectListState
  * @param pos left top of the list
  * @param items item texts, empty list draws nothing
  * @param selected selected index, -1 for no selection, updated when an item is clicked
- * @param cfg select list config
  * @return select list state
  */
 auto select_list(StringID name, float2 pos, std::vector<StringLiteral> const& items, int& selected, SelectListConfig const& cfg = {}) noexcept -> SelectListState;

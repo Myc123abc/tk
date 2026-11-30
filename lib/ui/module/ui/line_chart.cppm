@@ -43,15 +43,11 @@ struct LineChart
 
   /**
    * Calculate layout of the line chart.
-   * @param limit_extent
    * @return tick counts adjusted by limit_extent
    */
   auto calc_layout(float2 limit_extent = {}) noexcept -> uint2;
 
-  /**
-   * Render line chart.
-   * @param pos
-   */
+  // Render line chart.
   void render(float2 pos) noexcept;
 
   auto extent() const noexcept { return _layout.extent; }
@@ -75,22 +71,18 @@ private:
 
 /**
  * Split x values and y values from points.
- * @param ps points
  * @return x values and y values
  */
 auto split_x_y_values(std::span<float2> ps) noexcept -> std::pair<std::vector<float>, std::vector<float>>;
 
 /**
  * Convert values to tick values with speicifc count (count maybe adjusted).
- * @param vs values
- * @param cnt count
  * @return tick values and step value
  */
 auto get_tick_values(std::span<float> vs, uint cnt) noexcept -> std::pair<std::vector<float>, float>;
 
 /**
  * Convert values to tick values.
- * @param vs values
  * @return tick values and step value
  */
 inline auto get_tick_values(std::span<float> vs) noexcept { return get_tick_values(vs, vs.size()); }
@@ -98,15 +90,12 @@ inline auto get_tick_values(std::span<float> vs) noexcept { return get_tick_valu
 /**
  * Adjust tick values by count.
  * @param ts tick values
- * @param vs values
- * @param cnt count
  */
 void adjust_tick_values(std::vector<float>& ts, std::span<float> vs, uint cnt) noexcept;
 
 /**
  * Convert tick values to format string.
  * @param vs tick values
- * @param step
  * @return tick format strings
  */
 auto get_tick_labels(std::span<float> vs, float step) noexcept -> std::vector<std::string>;

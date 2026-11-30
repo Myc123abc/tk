@@ -32,7 +32,6 @@ auto get_cursor_pos_on_window() noexcept -> float2;
  * @param is_closed make the window can be closed if is_closed is not nullptr,
  *                  and this is only a flag to indicate whether the window is closed,
  *                  if you want to close the window, stop call the begin and end of this window
- * @param cfg window config
  */
 void begin(StringID name, std::optional<float2> extent = {}, std::optional<float2> pos = {}, bool* is_closed = {}, WindowConfig const& cfg = {}) noexcept;
 
@@ -55,7 +54,10 @@ struct SubWindowConfig
  */
 void begin_sub(StringID name, std::optional<float2> extent = {}, std::optional<float2> pos = {}, bool* is_closed = {}, SubWindowConfig const& cfg = {}) noexcept;
 // End the subwindow's drawing scope and report its close state through is_closed.
-void end_sub(bool close = false) noexcept;
+void end_sub() noexcept;
+
+// Call after begin() or begin_sub(), before drawing the window contents.
+void set_background(Color color) noexcept;
 
 /**
  * Draw on the current window's title bar during end().
@@ -75,10 +77,6 @@ void on_close_requested(std::move_only_function<bool()>&& handler) noexcept;
 /**
  * set cursor move invalid area
  * every frame rendering will be reset
- * @param x
- * @param y
- * @param width
- * @param height
  */
 void add_move_invalid_area(float2 left_top, float2 right_bottom) noexcept;
 

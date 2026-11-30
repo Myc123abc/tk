@@ -141,7 +141,7 @@ void select_font() noexcept
 void TestWindow2::draw() noexcept
 {
   auto wnd_ext = ui::window_drawable_extent();
-  ui::rectangle({}, wnd_ext, 0x282c34ff);
+  ui::set_background(0x282c34ff);
 
   if (ui::get_key(ui::Key::Q).is_down()) hide();
 

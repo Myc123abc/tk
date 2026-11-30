@@ -158,6 +158,23 @@ auto button(
   return state;
 }
 
+auto button_text(
+  StringID      name,
+  StringLiteral label,
+  float2        pos,
+  float2        extent,
+  float         text_size,
+  Color         text_color,
+  Color         color,
+  Color         hover_color,
+  Color         click_color) noexcept -> ButtonState
+{
+  auto const state       = button(name, pos.x, pos.y, extent.x, extent.y, color, hover_color, click_color);
+  auto const text_extent = text(label, text_size).extent;
+  text(label, pos + (extent - text_extent) * .5f, text_size, text_color);
+  return state;
+}
+
 auto button(
   StringID                                 name,
   float                                    x,

@@ -12,40 +12,24 @@ export namespace tk::ui {
  */
 void path_begin(float2 p0) noexcept;
 
-/**
- * path line
- * @param p1
- */
+// path line
 void path_line_to(float2 p1) noexcept;
 
 /**
  * path arc
- * @param center
- * @param p1
  * @param ccw whether counter clockwise
  */
 void path_arc_to(float2 center, float2 p1, bool ccw) noexcept;
 
-/**
- * path bezier quad draw
- * @param p1
- * @param p2
- */
+// path bezier quad draw
 void path_quad_bezier_to(float2 p1, float2 p2) noexcept;
 
-/**
- * path bezier cubic draw
- * @param p1
- * @param p2
- * @param p3
- */
+// path bezier cubic draw
 void path_cubic_bezier_to(float2 p1, float2 p2, float2 p3) noexcept;
 
 /**
  * path draw end
  * @param close close with a line
- * @param color
- * @param thickness
  */
 void path_end(bool close = true, Color color = {}, float thickness = {}) noexcept;
 
@@ -58,11 +42,7 @@ void union_beg() noexcept;
  */
 void union_beg(StringID cache_id) noexcept;
 
-/**
- * draw union result of collected closed shapes
- * @param color
- * @param thickness
- */
+// draw union result of collected closed shapes
 void union_end(Color color = {}, float thickness = {}) noexcept;
 
 }

@@ -23,7 +23,6 @@ struct GetKeyResult
 
 /**
  * Get key state
- * @param key
  * @return result of key state
  */
 auto get_key(Key key) noexcept -> GetKeyResult;

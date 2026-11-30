@@ -50,14 +50,12 @@ using FontLoadErrorType = FontLoadError::Type;
 
 /**
  * load font
- * @param path
  * @return font info
  */
 auto load_font(std::string const& path) noexcept -> std::expected<FontInfo, FontLoadErrorType>;
 
 /**
  * load fonts in parallel
- * @param paths font paths
  * @return font info or error for each input path, in input order
  */
 auto load_fonts(std::span<std::string const> paths) noexcept -> std::vector<std::expected<FontInfo, FontLoadErrorType>>;
@@ -82,29 +80,19 @@ struct TextResult
 
 /**
  * draw text
- * @param text
  * @param pos left top of text
- * @param size
- * @param color
- * @param cfg text config
  * @return text parse result
  */
 auto text(StringLiteral text, float2 pos, float size, Color color, TextConfig const& cfg = {}) noexcept -> TextResult;
 
 /**
  * get parse result of text with sepcific config
- * @param text
- * @param size
- * @param cfg text config
  * @return text parse result
  */
 auto text(StringLiteral text, float size, TextConfig const& cfg = {}) noexcept -> TextResult;
 
 /**
  * Get bounding rectangle of the text in specific size.
- * @param text
- * @param size
- * @param cfg text config
  * @return bounding rectangle if text generation complete.
  */
 auto get_text_bounding_rect(StringLiteral text, float size, TextConfig const& cfg = {}) noexcept -> std::optional<Rect>;
@@ -113,14 +101,12 @@ auto get_text_bounding_rect(StringLiteral text, float size, TextConfig const& cf
  * Queue low-priority disk-cache generation for glyphs produced by UTF-8 text.
  * Visible text generation takes priority, and generated glyphs are not uploaded
  * to the atlas until rendered.
- * @param path font path
  * @param chars UTF-8 encoded text
  */
 void generate_glyphs_cache(std::string_view path, std::string_view chars) noexcept;
 
 /**
  * Queue low-priority disk-cache generation for glyphs produced by UTF-8 bytes.
- * @param path font path
  * @param chars UTF-8 encoded text
  */
 void generate_glyphs_cache(std::string_view path, std::span<uint8> chars) noexcept;
@@ -140,7 +126,6 @@ enum class Language
  * Traditional Chinese uses CLDR 48's primary and auxiliary exemplars for Taiwan.
  * Russian includes the 33 uppercase and lowercase letters of the Russian alphabet.
  * Korean includes compatibility jamo and the 2,350 KS X 1001 Hangul syllables.
- * @param path font path
  * @param langs languages to include
  */
 void generate_glyphs_cache(std::string_view path, std::span<Language const> langs) noexcept;

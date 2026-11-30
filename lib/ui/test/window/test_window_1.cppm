@@ -44,7 +44,7 @@ private:
 private:
   Fps         fps;
   std::string fps_text;
-  bool        show_confirm_window{};
+  bool        is_confirm_window_closed{ true };
 };
 
 export inline TestWindow1 test_window_1("test window 1", {}, {}, wnd_cfg);

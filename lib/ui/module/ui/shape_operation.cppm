@@ -15,10 +15,7 @@ export namespace tk::ui {
  */
 void transform_beg(Matrix const& transform) noexcept;
 
-/**
- * begin a transform scope for following draw commands
- * @param transform transform builder
- */
+// begin a transform scope for following draw commands
 void transform_beg(Transform const& transform) noexcept;
 
 /// end current transform scope
@@ -33,11 +30,7 @@ void discard_beg(std::function<void()> func) noexcept;
 /// discard operation over
 void discard_end() noexcept;
 
-/**
- * Start a scissor area.
- * @param pos
- * @param extent
- */
+// Start a scissor area.
 void scissor_area_begin(float2 pos, float2 extent) noexcept;
 
 // End a scissor area
@@ -47,9 +40,6 @@ void scissor_area_end() noexcept;
  * Start a viewport which can be dragged with the left mouse button and scaled
  * around the cursor with the mouse wheel. Nested viewport bounds are expressed
  * in the parent viewport's content coordinates.
- * @param name
- * @param pos
- * @param extent
  */
 void viewport_begin(StringID name, float2 pos, float2 extent) noexcept;
 

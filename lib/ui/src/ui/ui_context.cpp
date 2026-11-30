@@ -168,19 +168,12 @@ void UIContext::begin_sub(StringID name, std::optional<float2> extent, std::opti
   begin(name, extent, pos, is_closed, cfg.window, &parent, cfg.modal);
 }
 
-void UIContext::end_sub(bool close) noexcept
+void UIContext::end_sub() noexcept
 {
   err_if(_parent_windows.empty(), "end_sub called without begin_sub");
   auto& parent = _parent_windows.back();
 
-  auto* const is_closed = _is_window_closed_ptr;
   end();
-  if (close)
-  {
-    _wnd_ctx->is_closed = true;
-    _wnd_ctx->is_called = false;
-  }
-  if (is_closed && _wnd_ctx->is_closed) *is_closed = true;
 
   _wnd                      = parent.window;
   _wnd_ctx                  = parent.context;

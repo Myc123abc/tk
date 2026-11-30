@@ -29,7 +29,7 @@ void TestWindow1::draw() noexcept
     if (state != ui::GlyphCacheState::generating && state != ui::GlyphCacheState::saving)
       return true;
 
-    show_confirm_window = true;
+    is_confirm_window_closed = false;
     return false;
   });
 
@@ -76,13 +76,12 @@ void TestWindow1::draw() noexcept
   pen.y += ui::check_box("check box - font select window", "Display font select window", pen, font_select_window.is_shown(), check_box_cfg).y;
   pen.y += padding.y;
 
-  if (show_confirm_window) close_confirm_window();
+  if (!is_confirm_window_closed) close_confirm_window();
 }
 
 void TestWindow1::close_confirm_window() noexcept
 {
-  auto is_closed = false;
-  auto const cfg = ui::SubWindowConfig
+  auto cfg = ui::SubWindowConfig
   {
     .window =
     {
@@ -94,17 +93,16 @@ void TestWindow1::close_confirm_window() noexcept
       .display_close_button    = false,
     },
   };
-  ui::begin_sub("close confirm window", {}, {}, &is_closed, cfg);
+  ui::begin_sub("close confirm window", {}, {}, &is_confirm_window_closed, cfg);
 
-  ui::rectangle({}, ui::window_drawable_extent(), 0xffffffff);
-  ui::text("Close test window?", { 16, 12 }, 20, 0x172033ff);
-  ui::text("The glyph cache is still being prepared.", { 16, 44 }, 15, 0x334155ff);
-  auto const keep_open = ui::button("confirm - No", 104, 75, 128, 32, 0x2563ebff, 0x1d4ed8ff, 0x1e40afff);
-  ui::text("Keep running", { 123, 82 }, 15, 0xffffffff);
-  auto const close = ui::button("confirm - Yes", 244, 75, 124, 32, 0xe2e8f0ff, 0xcbd5e1ff, 0x94a3b8ff);
-  ui::text("Close anyway", { 261, 82 }, 15, 0x172033ff);
-  ui::end_sub(close || keep_open);
+  ui::set_background(0xffffffff);
 
-  if (is_closed) show_confirm_window = false;
-  if (close) _is_closed = true;
+  auto pos = float2{ 16, 20 };
+  pos.y += ui::text("Pregenerating glyphs.... still close window?", pos, 20, 0x334155ff).extent.y + 5;
+  auto const no  = ui::button_text("confirm - No", "No", pos, { 128, 32 }, 15, 0xffffffff, 0x2563ebff, 0x1d4ed8ff, 0x1e40afff);
+  auto const yes = ui::button_text("confirm - Yes", "Yes", { pos.x + 128 + 5, pos.y }, { 128, 32 }, 15, 0x172033ff, 0xe2e8f0ff, 0xcbd5e1ff, 0x94a3b8ff);
+  ui::end_sub();
+
+  if (yes || no) is_confirm_window_closed = true;
+  if (yes)       _is_closed               = true;
 }

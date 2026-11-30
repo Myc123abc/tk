@@ -23,18 +23,14 @@ auto delta_time() noexcept -> double;
  */
 void push_id(StringID name) noexcept;
 
-/**
- * push_id with multiple values, they are combined by tk::hash, e.g. push_id(name, i)
- */
+// push_id with multiple values, they are combined by tk::hash, e.g. push_id(name, i)
 template <typename First, typename Second, typename... Rest>
 void push_id(First&& first, Second&& second, Rest&&... rest) noexcept
 {
   push_id(StringID{ hash(std::forward<First>(first), std::forward<Second>(second), std::forward<Rest>(rest)...) });
 }
 
-/**
- * pop the scope pushed by push_id
- */
+// pop the scope pushed by push_id
 void pop_id() noexcept;
 
 /**

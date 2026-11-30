@@ -508,9 +508,9 @@ int main()
   while (!is_closed)
   {
     ui::begin("Viewport shape test", float2{ 1280, 860 }, float2{ 100, 80 }, &is_closed, config);
+    ui::set_background(Window_Background);
 
     auto window_extent = ui::window_drawable_extent();
-    ui::rectangle({}, window_extent, Window_Background);
     ui::text("Viewport rendering test", { 20, 12 }, 24, Text_Color);
     ui::text("Left drag to pan. Use the mouse wheel to zoom around the cursor.", { 20, 42 }, 14, Muted_Text_Color);
 

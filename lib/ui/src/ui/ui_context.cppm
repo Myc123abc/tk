@@ -72,7 +72,7 @@ public:
   void begin(StringID name, std::optional<float2> extent, std::optional<float2> pos, bool* is_closed, WindowConfig const& cfg, WindowContext* owner = {}, bool modal = false) noexcept;
   void end() noexcept;
   void begin_sub(StringID name, std::optional<float2> extent, std::optional<float2> pos, bool* is_closed, SubWindowConfig const& cfg) noexcept;
-  void end_sub(bool close) noexcept;
+  void end_sub() noexcept;
 
   void check_draw() const noexcept;
 
