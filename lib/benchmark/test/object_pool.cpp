@@ -1,14 +1,15 @@
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <ranges>
 #include <span>
+#include <string_view>
 #include <vector>
 
 import tk.benchmark;
@@ -187,7 +188,7 @@ auto test(std::span<float const> counts, auto&& func)
   return results;
 }
 
-void verify_address_stability() noexcept
+auto verify_pool() noexcept -> bool
 {
   auto pool = Pool{};
   auto handles = std::vector<Pool::Handle>{};
@@ -196,14 +197,26 @@ void verify_address_stability() noexcept
   auto* first = &pool[handles.front()];
   for ([[maybe_unused]] auto index : std::views::iota(1, 65))
     handles.emplace_back(pool.alloc());
-  assert(&pool[handles.front()] == first);
+  auto const stable = &pool[handles.front()] == first;
+  auto const old_handle = handles.front();
+  pool[old_handle].value = 42;
+  pool.free(handles.front());
+  auto const invalidated = !handles.front();
+  handles.front() = pool.alloc();
+  auto const reused = &pool[handles.front()] == first && handles.front() != old_handle &&
+    pool[handles.front()].value == 0;
   for (auto& handle : handles)
     pool.free(handle);
+  return stable && invalidated && reused;
 }
 
-auto main() -> int
+auto main(int argc, char** argv) -> int
 {
-  verify_address_stability();
+  if (!verify_pool())
+  {
+    std::fputs("Object pool verification failed.\n", stderr);
+    return 1;
+  }
 
   constexpr auto Max_Count = 65'536;
   auto counts = std::vector<float>(std::log2(Max_Count));
@@ -218,6 +231,16 @@ auto main() -> int
   auto heap_free_results     = test(counts, heap_free);
   auto pool_reuse_results    = test(counts, pool_reuse);
   auto heap_reuse_results    = test(counts, heap_reuse);
+
+  if (argc == 2 && std::string_view{ argv[1] } == "--csv")
+  {
+    std::puts("count,pool_alloc,heap_alloc,pool_get,pointer_get,pool_free,heap_free,pool_reuse,heap_reuse");
+    for (size_t i = 0; i < counts.size(); ++i)
+      std::printf("%.0f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n", counts[i],
+        pool_allocate_results[i], heap_allocate_results[i], pool_get_results[i], pointer_get_results[i],
+        pool_free_results[i], heap_free_results[i], pool_reuse_results[i], heap_reuse_results[i]);
+    return 0;
+  }
 
   tk::benchmark::init();
   tk::benchmark::set_labels("Object count", "Time per object (ns)");

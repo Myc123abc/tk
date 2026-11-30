@@ -1,8 +1,8 @@
 module;
 
-#include <array>
 #include <vector>
 #include <memory>
+#include <utility>
 #include <assert.h>
 
 export module tk.object_pool;
@@ -81,14 +81,15 @@ public:
     if (_free_head != InvalidFreeSlot)
     {
       auto [block_idx, slot_idx] = unpack_slot_index(_free_head);
-      auto slot = get_slot(block_idx, slot_idx);
-      assert(!slot->alive && slot->generation);
-      _free_head = slot->next_free;
-      std::construct_at(slot->get());
-      slot->alive     = true;
-      slot->next_free = InvalidFreeSlot;
+      auto& block = get_block(block_idx, slot_idx);
+      auto* slot  = &block.slots[slot_idx];
+      auto* state = &block.states[slot_idx];
+      assert(state->next_free != OccupiedSlot && state->generation);
+      _free_head = state->next_free;
+      std::construct_at(slot->storage());
+      state->next_free = OccupiedSlot;
       ++_alive_count;
-      return Handle{ static_cast<uint16>(block_idx), static_cast<uint16>(slot_idx), slot->generation };
+      return Handle{ static_cast<uint16>(block_idx), static_cast<uint16>(slot_idx), state->generation };
     }
 
     if (_block_idx >= _blocks.size())
@@ -96,25 +97,26 @@ public:
 
     auto block_idx = _block_idx;
     auto slot_idx  = _slot_idx;
-    auto slot      = get_slot(block_idx, slot_idx);
-    assert(!slot->alive && !slot->generation);
-    std::construct_at(slot->get());
-    slot->alive      = true;
-    slot->generation = 1;
-    slot->next_free  = InvalidFreeSlot;
+    auto& block    = get_block(block_idx, slot_idx);
+    auto* slot     = &block.slots[slot_idx];
+    auto* state    = &block.states[slot_idx];
+    assert(!state->generation);
+    std::construct_at(slot->storage());
+    state->generation = 1;
     ++_alive_count;
 
     advance_alloc_cursor();
-    return Handle{ static_cast<uint16>(block_idx), static_cast<uint16>(slot_idx), slot->generation };
+    return Handle{ static_cast<uint16>(block_idx), static_cast<uint16>(slot_idx), state->generation };
   }
 
   [[nodiscard]]
   auto get(Handle handle) noexcept -> T*
   {
     assert(handle.valid());
-    auto slot = get_slot(handle._block_idx, handle._slot_idx);
-    assert(slot->alive && slot->generation == handle._generation);
-    return slot->get();
+    auto& block = get_block(handle._block_idx, handle._slot_idx);
+    assert(block.states[handle._slot_idx].next_free == OccupiedSlot &&
+           block.states[handle._slot_idx].generation == handle._generation);
+    return block.slots[handle._slot_idx].get();
   }
 
   auto operator[](Handle handle) noexcept -> T&
@@ -126,9 +128,10 @@ public:
   auto get(Handle handle) const noexcept -> T const*
   {
     assert(handle.valid());
-    auto slot = get_slot(handle._block_idx, handle._slot_idx);
-    assert(slot->alive && slot->generation == handle._generation);
-    return slot->get();
+    auto const& block = get_block(handle._block_idx, handle._slot_idx);
+    assert(block.states[handle._slot_idx].next_free == OccupiedSlot &&
+           block.states[handle._slot_idx].generation == handle._generation);
+    return block.slots[handle._slot_idx].get();
   }
 
   auto operator[](Handle handle) const noexcept -> T const&
@@ -139,14 +142,15 @@ public:
   void free(Handle& handle) noexcept
   {
     assert(handle.valid());
-    auto slot = get_slot(handle._block_idx, handle._slot_idx);
-    assert(slot->alive && slot->generation == handle._generation);
+    auto& block = get_block(handle._block_idx, handle._slot_idx);
+    auto* slot  = &block.slots[handle._slot_idx];
+    auto* state = &block.states[handle._slot_idx];
+    assert(state->next_free == OccupiedSlot && state->generation == handle._generation);
     std::destroy_at(slot->get());
-    slot->alive = false;
-    ++slot->generation;
-    err_if(slot->generation == std::numeric_limits<decltype(slot->generation)>::max(),
+    ++state->generation;
+    err_if(state->generation == std::numeric_limits<decltype(state->generation)>::max(),
       "[ObjectPool] Failed to destroy object, exceed the max slot generation");
-    slot->next_free = _free_head;
+    state->next_free = _free_head;
     _free_head = pack_slot_index(handle._block_idx, handle._slot_idx);
     --_alive_count;
     handle = {};
@@ -154,6 +158,8 @@ public:
 
 private:
   static constexpr auto InvalidFreeSlot = std::numeric_limits<uint>::max();
+  // A slot index is always below BlockCapacity, so 0xffff cannot be packed.
+  static constexpr uint OccupiedSlot = std::numeric_limits<uint16>::max();
 
   static constexpr auto pack_slot_index(uint16 block_idx, uint16 slot_idx) noexcept -> uint
   {
@@ -172,7 +178,7 @@ private:
   {
     err_if(_blocks.size() > std::numeric_limits<uint16>::max(),
       "[ObjectPool] Failed to allocate new block, exceed the max block capacity");
-    _blocks.emplace_back(std::make_unique<Block>());
+    _blocks.emplace_back(std::make_unique_for_overwrite<Block>());
   }
 
   void advance_alloc_cursor() noexcept
@@ -184,29 +190,31 @@ private:
     }
   }
 
-  auto get_slot(size_t block_idx, uint16 slot_idx) noexcept
+  auto& get_block(size_t block_idx, uint16 slot_idx) noexcept
   {
     assert(block_idx < _blocks.size() && slot_idx < BlockCapacity);
-    return &(*_blocks[block_idx])[slot_idx];
+    return *_blocks[block_idx];
   }
 
-  auto get_slot(size_t block_idx, uint16 slot_idx) const noexcept
+  auto const& get_block(size_t block_idx, uint16 slot_idx) const noexcept
   {
     assert(block_idx < _blocks.size() && slot_idx < BlockCapacity);
-    return &(*_blocks[block_idx])[slot_idx];
+    return *_blocks[block_idx];
   }
 
 private:
   struct Slot
   {
     alignas(T) std::byte obj[sizeof(T)];
-    uint                 generation{};
-    uint                 next_free{ InvalidFreeSlot };
-    bool                 alive{};
+
+    auto storage() noexcept -> T*
+    {
+      return reinterpret_cast<T*>(obj);
+    }
 
     auto get() noexcept -> T*
     {
-      return std::launder(reinterpret_cast<T*>(obj));
+      return std::launder(storage());
     }
 
     auto get() const noexcept -> T const*
@@ -215,7 +223,17 @@ private:
     }
   };
 
-  using Block = std::array<Slot, BlockCapacity>;
+  struct State
+  {
+    uint generation{};
+    uint next_free{ OccupiedSlot };
+  };
+
+  struct Block
+  {
+    Slot  slots[BlockCapacity];
+    State states[BlockCapacity];
+  };
 
   std::vector<std::unique_ptr<Block>> _blocks;
   uint                                _free_head{ InvalidFreeSlot };

@@ -1,5 +1,6 @@
 module;
 
+#include <array>
 #include <cstddef>
 #include <functional>
 #include <optional>
