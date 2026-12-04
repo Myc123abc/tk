@@ -14,7 +14,7 @@ import tk.ui.context;
 
 namespace tk::ui {
 
-auto image_extent(std::string_view path) noexcept -> float2
+auto image_extent(std::string_view path) noexcept -> std::expected<float2, ImageLoadErrorType>
 {
   return renderer::g_img_mgr.extent(path);
 }

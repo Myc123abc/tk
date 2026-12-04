@@ -5,6 +5,8 @@ module;
 #include <filesystem>
 #include <memory>
 #include <span>
+#include <string>
+#include <system_error>
 
 #include <windows.h>
 
@@ -21,8 +23,8 @@ export namespace tk {
 
 namespace FileLoadError {
 struct unexist {};
-struct loading {};
-using Type = Variant<unexist, loading>;
+struct open_failed { std::string message; };
+using Type = Variant<unexist, open_failed>;
 }
 using FileLoadErrorType = FileLoadError::Type;
 
@@ -37,6 +39,7 @@ struct File
   friend class FileSystem;
 
   File() noexcept              = default;
+  ~File() noexcept;
   File(File const&)            = delete;
   File& operator=(File const&) = delete;
 
@@ -63,9 +66,13 @@ struct File
     truncate_existing = TRUNCATE_EXISTING,
   };
 
-  void init(std::string_view path, Flag<Access> access, Flag<Share> share, Dispostion disposition) noexcept;
+  auto init(std::string_view path, Flag<Access> access, Flag<Share> share, Dispostion disposition) noexcept -> std::expected<File*, FileLoadErrorType>;
   void destroy() noexcept;
+  void release_data() noexcept;
+  auto is_updated() const noexcept -> bool;
 
+  void read() noexcept;
+  auto async_read() noexcept -> Task<File*>;
   auto write(std::span<uint8 const> data) noexcept -> bool;
   auto append(std::span<uint8 const> data) noexcept -> bool;
 
@@ -74,11 +81,11 @@ struct File
   auto data() const noexcept { return _data.get(); }
   auto size() const noexcept { return _size; }
 
-  auto completion() noexcept { return g_iocp.completion(_handle); }
+  auto await() noexcept { return g_iocp.await(_handle); }
   auto is_complete() const noexcept -> bool;
-  void wait() const noexcept;
 
 private:
+  auto get_size() const noexcept -> uint64;
   void close() noexcept;
 
 private:
@@ -87,6 +94,8 @@ private:
   std::unique_ptr<uint8[]>        _data;
   std::filesystem::file_time_type _last_write_time{};
   bool                            _needs_read{};
+  Flag<Access>                    _access_flag;
+  std::string                     _path;
 };
 
 class FileSystem : public Singleton<FileSystem>
@@ -95,13 +104,9 @@ public:
   void destroy() noexcept;
 
   static auto exists(std::string_view path) noexcept -> bool;
-  static auto create_directories(std::string_view path) noexcept -> bool;
+  static auto create_directories(std::string_view path) noexcept -> std::error_code;
 
-  auto open(StringLiteral path) noexcept -> Task<File*>;
-  auto load(StringLiteral path) noexcept -> std::expected<File const*, FileLoadErrorType>;
-  void wait(StringLiteral path) noexcept;
-
-  auto is_updated(StringLiteral path) noexcept -> bool;
+  auto open(StringLiteral path, bool must_exist = false) noexcept -> std::expected<File*, FileLoadErrorType>;
 
 private:
   std::unordered_map<StringID, File> _files;

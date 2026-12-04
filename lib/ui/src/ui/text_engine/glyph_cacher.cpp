@@ -47,7 +47,13 @@ void GlyphCacher::init() noexcept
 
 auto GlyphCacher::preload() noexcept -> Task<>
 {
-  _file = co_await g_file_sys.open(Cache_Path);
+  auto opened = g_file_sys.open(Cache_Path);
+  if (!opened)
+    opened.error().visit(
+      [](FileLoadError::unexist) { err_if(true, "Glyph cache path '{}' could not be found", Cache_Path.view()); },
+      [](FileLoadError::open_failed const& error) { err_if(true, error.message); }
+    );
+  _file = co_await (*opened)->async_read();
   if (_file->size())
   {
     auto const compressed = std::span<uint8 const>{ _file->data(), _file->size() };
@@ -112,9 +118,9 @@ auto GlyphCacher::write_cache_batch(std::vector<GlyphCacheField> glyphs) noexcep
     return g_compressor.compression(file_fmt.data());
   });
 
-  co_await _file->completion();
+  co_await _file->await();
   err_if(!_file->append(data), "failed to save glyph cache file");
-  co_await _file->completion();
+  co_await _file->await();
 }
 
 void GlyphCacher::start_write_cache() noexcept

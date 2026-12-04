@@ -14,11 +14,8 @@ import tk.flag;
 
 export namespace tk::ui {
 
-/**
- * get extent of image
- * @return width and height of image, if not exist, return (0, 0)
- */
-auto image_extent(std::string_view path) noexcept -> float2;
+// Get the image dimensions or a load error.
+auto image_extent(std::string_view path) noexcept -> std::expected<float2, ImageLoadErrorType>;
 
 struct ImageConfig
 {

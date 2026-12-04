@@ -37,10 +37,9 @@ public:
     void await_resume() const noexcept {}
   };
 
-  auto completion(HANDLE handle) noexcept { return Awaiter{ *this, handle }; }
-
   auto is_complete(HANDLE handle) noexcept -> bool;
   void wait(HANDLE handle) noexcept;
+  auto await(HANDLE handle) noexcept { return Awaiter{ *this, handle }; }
 
 private:
   struct Record;

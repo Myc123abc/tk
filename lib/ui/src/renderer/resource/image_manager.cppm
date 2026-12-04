@@ -15,6 +15,7 @@ export module tk.renderer:image_manager;
 
 import :image;
 import tk.async;
+import tk.file_system;
 import tk.object_pool;
 import tk.renderer.image_handle;
 import tk.ui.image_error;
@@ -54,7 +55,7 @@ public:
   auto& operator[](ImageHandle handle) noexcept { return _pool[handle]; }
   auto get(ImageHandle handle) noexcept { return _pool.get(handle); }
 
-  auto extent(std::string_view path) noexcept -> float2;
+  auto extent(std::string_view path) noexcept -> std::expected<float2, ui::ImageLoadErrorType>;
   auto try_load(std::string_view path, uint w, uint h, bool require_mipmaps = false) noexcept -> std::expected<ImageHandle, ui::ImageLoadErrorType>;
   void update() noexcept;
   void image_copy_submitted(uint64 fence) noexcept;
@@ -69,6 +70,7 @@ private:
     uint        width{}, height{};
     bool        require_mipmaps{};
     std::size_t reserved_bytes{};
+    File*       file{};
   };
 
   auto try_start_decode(DecodeRequest& request, bool can_start) noexcept -> std::expected<bool, ui::ImageLoadErrorType>;
@@ -91,6 +93,12 @@ private:
     std::string err_msg;
     bool        use_mipmap{};
     std::size_t reserved_bytes{};
+    File*       failed_file{};
+  };
+  struct DecodeFailure
+  {
+    std::string message;
+    File*       file{};
   };
   struct ImageInfo
   {
@@ -113,7 +121,7 @@ private:
   std::unordered_map<std::string, Task<LoadResult>> _load_tasks;
   std::unordered_map<std::string, ImageHandle>      _loaded_images;
   std::unordered_map<std::string, ImageInfo>        _image_infos;
-  std::unordered_map<std::string, std::string>      _decoded_failed_images;
+  std::unordered_map<std::string, DecodeFailure>    _decoded_failed_images;
   std::deque<DecodeRequest>                         _pending_decodes;
   std::deque<PendingUpload>                         _pending_uploads;
   std::size_t                                       _pending_pixel_bytes{};

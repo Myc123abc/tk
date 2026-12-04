@@ -84,15 +84,24 @@ auto ImageManager::create(uint width , uint height, ImageFormat format, Flag<Ima
   return handle;
 }
 
-auto ImageManager::extent(std::string_view path) noexcept -> float2
+auto ImageManager::extent(std::string_view path) noexcept -> std::expected<float2, ImageLoadErrorType>
 {
-  if (!_image_infos.contains(path.data()))
+  auto filename = std::string{ path };
+  if (auto info = _image_infos.find(filename); info != _image_infos.end())
+    return info->second.extent;
+
+  int w{}, h{};
+  if (!stbi_info(filename.c_str(), &w, &h, nullptr))
   {
-    int w, h;
-    stbi_info(path.data(), &w, &h, nullptr);
-    _image_infos[path.data()] = { { w, h } };
+    if (!g_file_sys.exists(filename)) return std::unexpected(ImageLoadError::unexist{});
+    return std::unexpected(ImageLoadError::decode_failed{ "Could not read image header" });
   }
-  return _image_infos[path.data()].extent;
+  if (w <= 0 || h <= 0 ||
+      w > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION || h > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+    return std::unexpected(ImageLoadError::decode_failed{ "Unsupported image dimensions" });
+
+  auto const [info, _] = _image_infos.emplace(std::move(filename), ImageInfo{ { static_cast<uint>(w), static_cast<uint>(h) } });
+  return info->second.extent;
 }
 
 auto ImageManager::try_load(std::string_view path, uint width, uint height, bool require_mipmaps) noexcept -> std::expected<ImageHandle, ImageLoadErrorType>
@@ -119,10 +128,10 @@ auto ImageManager::try_load(std::string_view path, uint width, uint height, bool
 
   if (auto failed = _decoded_failed_images.find(filename); failed != _decoded_failed_images.end())
   {
-    if (g_file_sys.is_updated(filename))
+    if (failed->second.file->is_updated())
       _decoded_failed_images.erase(failed);
     else
-      return loaded_image_or_error(ImageLoadError::decode_failed{ failed->second });
+      return loaded_image_or_error(ImageLoadError::decode_failed{ failed->second.message });
   }
 
   if ((info != _image_infos.end() && info->second.uploading) || _load_tasks.contains(filename))
@@ -144,37 +153,54 @@ auto ImageManager::try_load(std::string_view path, uint width, uint height, bool
 
 auto ImageManager::try_start_decode(DecodeRequest& request, bool can_start) noexcept -> std::expected<bool, ImageLoadErrorType>
 {
-  auto file = g_file_sys.load(request.path);
-  if (!file)
-    return std::unexpected(file.error().visit(
-      [](FileLoadError::unexist) -> ImageLoadErrorType { return ImageLoadError::unexist{}; },
-      [](FileLoadError::loading) -> ImageLoadErrorType { return ImageLoadError::loading{}; }
-    ));
-
-  auto const* encoded = file.value()->data<stbi_uc>();
-  auto const  size    = file.value()->size();
-  int w{}, h{};
-  if (size > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
-      !stbi_info_from_memory(encoded, static_cast<int>(size), &w, &h, nullptr) || w <= 0 || h <= 0 ||
-      w > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION || h > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+  if (!can_start) return false;
+  auto decode_failed = [&](char const* message)
   {
-    auto const [it, _] = _decoded_failed_images.emplace(request.path, "Invalid image header or unsupported texture dimensions");
-    return std::unexpected(ImageLoadError::decode_failed{ it->second });
+    request.file->release_data();
+    auto const [it, _] = _decoded_failed_images.emplace(request.path, DecodeFailure{ message, request.file });
+    return std::unexpected(ImageLoadError::decode_failed{ it->second.message });
+  };
+
+  if (!request.file)
+  {
+    auto opened = g_file_sys.open(request.path, true);
+    if (!opened)
+    {
+      if (opened.error().is<FileLoadError::unexist>()) return std::unexpected(ImageLoadError::unexist{});
+      return std::unexpected(ImageLoadError::decode_failed{std::move(opened.error().get<FileLoadError::open_failed>().message) });
+    }
+    request.file = *opened;
+    if (request.file->size() > std::numeric_limits<int>::max())
+      return decode_failed("Encoded image exceeds the decoder size limit");
+    request.file->read();
   }
+  if (!request.file->is_complete()) return false;
+
+  auto const* encoded = request.file->data<stbi_uc>();
+  auto const  size    = static_cast<int>(request.file->size());
+  int w{}, h{};
+  if (!size || !stbi_info_from_memory(encoded, size, &w, &h, nullptr) || w <= 0 || h <= 0 ||
+      w > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION || h > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+    return decode_failed("Invalid image header or unsupported texture dimensions");
   auto const reserved_bytes = pixel_bytes(w, h);
   request.reserved_bytes = reserved_bytes;
-  if (!can_start || !can_reserve_pixels(_pending_pixel_bytes, reserved_bytes))
+  if (!can_reserve_pixels(_pending_pixel_bytes, reserved_bytes))
     return false;
 
   _pending_pixel_bytes += reserved_bytes;
-  _load_tasks.emplace(request.path, g_thread_pool.run([encoded, size, width = request.width, height = request.height,
-      require_mipmaps = request.require_mipmaps, reserved_bytes, expected_width = w, expected_height = h]
+  _load_tasks.emplace(request.path, g_thread_pool.run([file = request.file, size, width = request.width, height = request.height,
+      require_mipmaps = request.require_mipmaps, reserved_bytes, expected_width = w, expected_height = h]() mutable
   {
+    auto fail = [&](char const* message)
+    {
+      return LoadResult{ .err_msg = message ? message : "Image decode failed", .reserved_bytes = reserved_bytes, .failed_file = file };
+    };
     int w{}, h{};
-    auto data = ImagePixels{ stbi_load_from_memory(encoded, static_cast<int>(size), &w, &h, nullptr, 4) };
-    if (!data) return LoadResult{ .err_msg = stbi_failure_reason(), .reserved_bytes = reserved_bytes };
+    auto data = ImagePixels{ stbi_load_from_memory(file->data(), size, &w, &h, nullptr, 4) };
+    file->release_data();
+    if (!data) return fail(stbi_failure_reason());
     if (w != expected_width || h != expected_height)
-      return LoadResult{ .err_msg = "Image dimensions changed during decode", .reserved_bytes = reserved_bytes };
+      return fail("Image dimensions changed during decode");
 
     auto const use_mipmap = require_mipmaps ||
       (width && height && (width <= static_cast<uint>(w) / 2 || height <= static_cast<uint>(h) / 2));
@@ -209,12 +235,12 @@ void ImageManager::update() noexcept
     if (it->second.is_completed())
     {
       auto path = it->first;
-      auto [data, w, h, msg, use_mipmap, reserved_bytes] = it->second.take_result();
+      auto [data, w, h, msg, use_mipmap, reserved_bytes, failed_file] = it->second.take_result();
       it = _load_tasks.erase(it);
       if (!data)
       {
         _pending_pixel_bytes -= reserved_bytes;
-        auto res = _decoded_failed_images.emplace(std::move(path), std::move(msg));
+        auto res = _decoded_failed_images.emplace(std::move(path), DecodeFailure{ std::move(msg), failed_file });
         assert(res.second);
         continue;
       }

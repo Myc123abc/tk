@@ -184,11 +184,13 @@ void TestWindow2::draw() noexcept
   auto res = std::expected<void, ui::ImageLoadErrorType>{};
   if (loop_trigger)
   {
-    auto img_ext = ui::image_extent(img2);
-    auto ext = wnd_ext - p2;
-    auto scale = std::max(img_ext.x / ext.x, img_ext.y / ext.y);
-    img_ext /= scale;
-    res = image(img2, p2, p2 + img_ext);
+    if (auto img_ext = ui::image_extent(img2))
+    {
+      auto ext = wnd_ext - p2;
+      auto scale = std::max(img_ext->x / ext.x, img_ext->y / ext.y);
+      *img_ext /= scale;
+      res = image(img2, p2, p2 + *img_ext);
+    }
   }
   if (res) loop_trigger.update();
 

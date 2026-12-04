@@ -1,6 +1,6 @@
 module;
 
-#include <string_view>
+#include <string>
 
 export module tk.ui.image_error;
 
@@ -11,7 +11,7 @@ export namespace tk::ui {
 namespace ImageLoadError {
 struct unexist {};
 struct loading {};
-struct decode_failed { std::string_view msg; };
+struct decode_failed { std::string msg; };
 
 using Type = Variant<unexist, loading, decode_failed>;
 }
