@@ -146,11 +146,11 @@ public:
   void init() noexcept;
   void destroy() noexcept;
 
-  auto shape(std::string_view text, Font* font, TextDirection direction, TextLineMetrics metrics) noexcept -> std::vector<ShapedGlyph>;
-  auto shape_notdef(std::string_view text, Font* font, TextDirection direction, TextLineMetrics metrics) noexcept -> std::vector<ShapedGlyph>;
+  auto shape(std::string_view text, Font* font, TextDirection direction, TextLineMetrics metrics, std::string_view language) noexcept -> std::vector<ShapedGlyph>;
+  auto shape_notdef(std::string_view text, Font* font, TextDirection direction, TextLineMetrics metrics, std::string_view language) noexcept -> std::vector<ShapedGlyph>;
 
 private:
-  auto shape_text(std::string_view text, Font* font, TextDirection direction, ShapingMode mode, TextLineMetrics metrics) noexcept -> std::vector<ShapedGlyph>;
+  auto shape_text(std::string_view text, Font* font, TextDirection direction, ShapingMode mode, TextLineMetrics metrics, std::string_view language) noexcept -> std::vector<ShapedGlyph>;
 
   hb_buffer_t* _buffer{};
 };

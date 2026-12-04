@@ -26,9 +26,9 @@ import tk.ui.text.types;
 
 export namespace tk::ui {
 
-constexpr auto get_text_id(StringLiteral text, std::string_view family = {}, FontStyle style = {}, TextDirection direction = {}, float tracking = {}, float limit_len = {}) noexcept
+constexpr auto get_text_id(StringLiteral text, std::string_view family = {}, FontStyle style = {}, TextDirection direction = {}, float tracking = {}, float limit_len = {}, std::string_view language = {}) noexcept
 {
-  return hash(text.id(), family, style, direction, tracking, limit_len);
+  return hash(text.id(), family, style, direction, tracking, limit_len, hash(language));
 }
 
 // Coordinates font resolution, shaping, layout, glyph availability, and parse
@@ -58,19 +58,19 @@ public:
 
   auto load_font(std::string const& path) noexcept -> std::expected<FontInfo, FontLoadErrorType>;
   auto load_fonts(std::span<std::string const> paths) noexcept -> std::vector<std::expected<FontInfo, FontLoadErrorType>>;
-  void cache_glyphs(std::string_view text, std::string_view family, FontStyle style, bool shape_text) noexcept;
+  void cache_glyphs(std::string_view text, std::string_view family, FontStyle style, bool shape_text, std::string_view language) noexcept;
   void queue_glyph_uploads(std::string_view text, TextConfig const& cfg, GlyphKeySet& glyphs) noexcept;
   auto glyph_uploads_ready(GlyphKeySet const& glyphs) const noexcept -> bool;
 
   using ParseResultPool       = ObjectPool<ParseResult, 32, TextParseResultHandleTag>;
   using TextParseResultHandle = ui::TextParseResultHandle;
 
-  auto parse(StringLiteral text, std::string_view family, FontStyle style, TextDirection direction, float tracking, float limit_len) noexcept -> TextParseResultHandle;
+  auto parse(StringLiteral text, std::string_view family, FontStyle style, TextDirection direction, float tracking, float limit_len, std::string_view language = {}) noexcept -> TextParseResultHandle;
 
   auto& get_parse_result(TextParseResultHandle handle) const noexcept { return _parse_result_pool[handle]; }
   auto try_to_get_parse_result(uint64 text_id, uint64 direction_fallback_id, uint64 any_direction_fallback_id) noexcept -> std::optional<TextParseResultHandle>;
 
-  auto get_bounding_rect(StringLiteral text, std::string_view family = {}, FontStyle style = {}, TextDirection direction = {}, float tracking = {}, float limit_len = {}) noexcept -> std::optional<Rect>;
+  auto get_bounding_rect(StringLiteral text, std::string_view family = {}, FontStyle style = {}, TextDirection direction = {}, float tracking = {}, float limit_len = {}, std::string_view language = {}) noexcept -> std::optional<Rect>;
 
   void update() noexcept;
   auto glyph_cache_progress() const noexcept { return _glyph_store.cache_progress(); }
@@ -94,7 +94,7 @@ private:
   using ParseResultMap        = std::unordered_map<uint64, TextParseResultHandle>;
   using MissingTextCacheIDs   = std::vector<TextCacheIDs>;
 
-  auto shape_glyphs(std::string_view text, FontStyleKey style, TextDirection direction, auto&& consume) noexcept -> ResolvedText;
+  auto shape_glyphs(std::string_view text, FontStyleKey style, TextDirection direction, std::string_view language, auto&& consume) noexcept -> ResolvedText;
   void queue_pending_missing_glyphs() noexcept;
   void reload_missing_glyphs() noexcept;
   void remove_missing_glyphs(FontStyleKey key) noexcept;

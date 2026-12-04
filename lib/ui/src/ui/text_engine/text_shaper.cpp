@@ -26,7 +26,7 @@ void TextShaper::destroy() noexcept
   _buffer = {};
 }
 
-auto TextShaper::shape_text(std::string_view text, Font* font, TextDirection direction, ShapingMode mode, TextLineMetrics metrics) noexcept -> std::vector<ShapedGlyph>
+auto TextShaper::shape_text(std::string_view text, Font* font, TextDirection direction, ShapingMode mode, TextLineMetrics metrics, std::string_view language) noexcept -> std::vector<ShapedGlyph>
 {
   assert(font);
   assert(!text.empty());
@@ -41,6 +41,8 @@ auto TextShaper::shape_text(std::string_view text, Font* font, TextDirection dir
     hb_buffer_set_direction(_buffer, HB_DIRECTION_LTR);
   else if (direction == TextDirection::vertical)
     hb_buffer_set_direction(_buffer, HB_DIRECTION_TTB);
+  if (!language.empty())
+    hb_buffer_set_language(_buffer, hb_language_from_string(language.data(), static_cast<int>(language.size())));
   hb_buffer_guess_segment_properties(_buffer);
   hb_shape(font->_hb_font, _buffer, nullptr, 0);
 
@@ -102,10 +104,10 @@ auto TextShaper::shape_text(std::string_view text, Font* font, TextDirection dir
   return result;
 }
 
-auto TextShaper::shape(std::string_view text, Font* font, TextDirection direction, TextLineMetrics metrics) noexcept -> std::vector<ShapedGlyph>
+auto TextShaper::shape(std::string_view text, Font* font, TextDirection direction, TextLineMetrics metrics, std::string_view language) noexcept -> std::vector<ShapedGlyph>
 {
   if (direction != TextDirection::vertical)
-    return shape_text(text, font, direction, ShapingMode::normal, metrics);
+    return shape_text(text, font, direction, ShapingMode::normal, metrics, language);
 
   // HarfBuzz direction applies to the whole buffer. Split vertical text into
   // runs that need TTB shaping, rotated horizontal shaping, or one-cell emoji
@@ -113,7 +115,7 @@ auto TextShaper::shape(std::string_view text, Font* font, TextDirection directio
   auto result = std::vector<ShapedGlyph>{};
   auto append = [&](std::string_view shaped_text, ShapingMode mode)
   {
-    auto glyphs         = shape_text(shaped_text, font, direction, mode, metrics);
+    auto glyphs         = shape_text(shaped_text, font, direction, mode, metrics, language);
     auto cluster_offset = static_cast<uint>(shaped_text.data() - text.data());
     for (auto& glyph : glyphs)
     {
@@ -188,9 +190,9 @@ auto TextShaper::shape(std::string_view text, Font* font, TextDirection directio
   return result;
 }
 
-auto TextShaper::shape_notdef(std::string_view text, Font* font, TextDirection direction, TextLineMetrics metrics) noexcept -> std::vector<ShapedGlyph>
+auto TextShaper::shape_notdef(std::string_view text, Font* font, TextDirection direction, TextLineMetrics metrics, std::string_view language) noexcept -> std::vector<ShapedGlyph>
 {
-  return shape_text(text, font, direction, ShapingMode::normal, metrics);
+  return shape_text(text, font, direction, ShapingMode::normal, metrics, language);
 }
 
 }

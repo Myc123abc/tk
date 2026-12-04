@@ -37,7 +37,7 @@ public:
 
   TextLayout() = default;
 
-  TextLayout(std::vector<StringLiteral> const& texts, std::string_view family = {}, FontStyle style = {}, TextDirection direction = {}) noexcept;
+  TextLayout(std::vector<StringLiteral> const& texts, std::string_view family = {}, FontStyle style = {}, TextDirection direction = {}, std::string_view language = {}) noexcept;
 
   auto adjust_size(float size) noexcept -> TextLayout&;
 

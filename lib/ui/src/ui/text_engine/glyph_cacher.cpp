@@ -37,7 +37,6 @@ auto retained_bytes(GlyphCacheField const& glyph) noexcept -> std::size_t
 
 /*
 TODO:
-- specific language (really need?)
 - add cursor move, text selection, IME
 */
 void GlyphCacher::init() noexcept

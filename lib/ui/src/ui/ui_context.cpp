@@ -827,7 +827,7 @@ auto UIContext::text(StringLiteral text, float2 pos, float size, Color inner_col
 
   auto draw_scale    = size / FT_Pixel_Size;
   auto scale         = draw_scale / _wnd->scale();
-  auto result_handle = g_text_engine.parse(text, cfg.family, cfg.style, cfg.direction, cfg.tracking / scale, cfg.limit_len / scale);
+  auto result_handle = g_text_engine.parse(text, cfg.family, cfg.style, cfg.direction, cfg.tracking / scale, cfg.limit_len / scale, cfg.language);
   auto const& result = g_text_engine.get_parse_result(result_handle);
   if (_wnd_ctx->auto_size && _wnd_ctx->first_time_call && !result.generate_complete())
     _wnd_ctx->auto_size_waiting_for_content = true;
@@ -854,7 +854,7 @@ auto UIContext::get_text_bounding_rect(StringLiteral text, float size, TextConfi
   assert(!text.empty());
   check_draw();
   auto const scale = size / FT_Pixel_Size / _wnd->scale();
-  if (auto res = g_text_engine.get_bounding_rect(text, cfg.family, cfg.style, cfg.direction, cfg.tracking / scale, cfg.limit_len / scale))
+  if (auto res = g_text_engine.get_bounding_rect(text, cfg.family, cfg.style, cfg.direction, cfg.tracking / scale, cfg.limit_len / scale, cfg.language))
     return res.value() * (size / FT_Pixel_Size / _wnd->scale());
   return {};
 }

@@ -84,26 +84,26 @@ auto get_text_bounding_rect(StringLiteral text, float size, TextConfig const& cf
 
 namespace {
 
-void generate_glyphs_cache(std::string_view path, std::string_view chars, bool shape_text) noexcept
+void queue_glyph_cache_generation(std::string_view path, std::string_view chars, bool shape_text, std::string_view language = {}) noexcept
 {
   err_if(chars.empty(), "chars is empty for generating glyphs cache");
 
   auto font = load_font(std::string{ path });
   err_if(!font, "failed to load font {} for glyph cache generation", path);
 
-  g_text_engine.cache_glyphs(chars, font->family, font->style, shape_text);
+  g_text_engine.cache_glyphs(chars, font->family, font->style, shape_text, language);
 }
 
 }
 
-void generate_glyphs_cache(std::string_view path, std::string_view chars) noexcept
+void generate_glyphs_cache(std::string_view path, std::string_view chars, std::string_view language) noexcept
 {
-  generate_glyphs_cache(path, chars, true);
+  queue_glyph_cache_generation(path, chars, true, language);
 }
 
-void generate_glyphs_cache(std::string_view path, std::span<uint8> chars) noexcept
+void generate_glyphs_cache(std::string_view path, std::span<uint8> chars, std::string_view language) noexcept
 {
-  generate_glyphs_cache(path, std::string{ chars.begin(), chars.end() });
+  generate_glyphs_cache(path, std::string{ chars.begin(), chars.end() }, language);
 }
 
 void generate_glyphs_cache(std::string_view path, std::span<Language const> langs) noexcept
@@ -148,7 +148,7 @@ void generate_glyphs_cache(std::string_view path, std::span<Language const> lang
       err_if(true, "unsupport language for generating glyphs cache");
     }
   }
-  generate_glyphs_cache(path, chars, false);
+  queue_glyph_cache_generation(path, chars, false);
 }
 
 auto glyph_cache_progress() noexcept -> GlyphCacheProgress

@@ -56,12 +56,12 @@ auto TextEngine::load_fonts(std::span<std::string const> paths) noexcept -> std:
   return results;
 }
 
-void TextEngine::cache_glyphs(std::string_view text, std::string_view family, FontStyle style, bool shape_text) noexcept
+void TextEngine::cache_glyphs(std::string_view text, std::string_view family, FontStyle style, bool shape_text, std::string_view language) noexcept
 {
   auto font = _font_registry.font({ family, style });
   if (shape_text)
   {
-    for (auto const& glyph : _shaper.shape(text, font, TextDirection::horizontal, {}))
+    for (auto const& glyph : _shaper.shape(text, font, TextDirection::horizontal, {}, language))
       if (glyph.glyph_index)
         _glyph_store.add_glyph_cache({ font->key(), glyph.glyph_index });
     return;
@@ -124,7 +124,7 @@ auto TextEngine::try_to_get_parse_result(uint64 text_id, uint64 direction_fallba
   return {};
 }
 
-auto TextEngine::shape_glyphs(std::string_view text, FontStyleKey style, TextDirection direction, auto&& consume) noexcept -> ResolvedText
+auto TextEngine::shape_glyphs(std::string_view text, FontStyleKey style, TextDirection direction, std::string_view language, auto&& consume) noexcept -> ResolvedText
 {
   // Resolve by grapheme cluster so ZWJ emoji and variation sequences never
   // split across fonts before HarfBuzz sees them.
@@ -136,8 +136,8 @@ auto TextEngine::shape_glyphs(std::string_view text, FontStyleKey style, TextDir
 
     auto const notdef        = !run.font;
     auto const shaped_glyphs = notdef
-      ? _shaper.shape_notdef(run.text, font, direction, resolved.metrics)
-      : _shaper.shape(run.text, font, direction, resolved.metrics);
+      ? _shaper.shape_notdef(run.text, font, direction, resolved.metrics, language)
+      : _shaper.shape(run.text, font, direction, resolved.metrics, language);
     for (auto const& glyph : shaped_glyphs)
     {
       auto const glyph_index = notdef ? 0u : glyph.glyph_index;
@@ -150,7 +150,7 @@ auto TextEngine::shape_glyphs(std::string_view text, FontStyleKey style, TextDir
 
 void TextEngine::queue_glyph_uploads(std::string_view text, TextConfig const& cfg, GlyphKeySet& glyphs) noexcept
 {
-  shape_glyphs(text, FontStyleKey(cfg.family, cfg.style), cfg.direction, [&](auto const&, uint, GlyphKey key)
+  shape_glyphs(text, FontStyleKey(cfg.family, cfg.style), cfg.direction, cfg.language, [&](auto const&, uint, GlyphKey key)
   {
     if (!_glyph_store.contains(key) && glyphs.emplace(key).second)
       _glyph_store.preload(key);
@@ -162,19 +162,19 @@ auto TextEngine::glyph_uploads_ready(GlyphKeySet const& glyphs) const noexcept -
   return std::ranges::all_of(glyphs, [&](auto const& key) { return _glyph_store.contains(key); });
 }
 
-auto TextEngine::parse(StringLiteral text, std::string_view family, FontStyle style, TextDirection direction, float tracking, float limit_len) noexcept -> TextParseResultHandle
+auto TextEngine::parse(StringLiteral text, std::string_view family, FontStyle style, TextDirection direction, float tracking, float limit_len, std::string_view language) noexcept -> TextParseResultHandle
 {
   assert(!text.empty());
 
-  auto       id                        = get_text_id(text, family, style, direction, tracking, limit_len);
-  auto const direction_fallback_id     = hash(text.id(), direction);
-  auto const any_direction_fallback_id = text.id();
+  auto const id                        = get_text_id(text, family, style, direction, tracking, limit_len, language);
+  auto const direction_fallback_id     = hash(text.id(), direction, language);
+  auto const any_direction_fallback_id = hash(text.id(), language);
   if (auto result = try_to_get_parse_result(id, direction_fallback_id, any_direction_fallback_id))
     return *result;
 
   auto result          = ParseResult{ text.view(), direction };
   auto glyph_style_key = FontStyleKey(family, style);
-  auto resolved        = shape_glyphs(text.view(), glyph_style_key, direction, [&](auto const& glyph, uint cluster_offset, GlyphKey key)
+  auto resolved        = shape_glyphs(text.view(), glyph_style_key, direction, language, [&](auto const& glyph, uint cluster_offset, GlyphKey key)
   {
     result.emplace_back(glyph, cluster_offset, key);
     if (_glyph_store.emplace(key))
@@ -323,9 +323,9 @@ void TextEngine::postprocess() noexcept
   _discard_text_parse_result_handles.clear();
 }
 
-auto TextEngine::get_bounding_rect(StringLiteral text, std::string_view family, FontStyle style, TextDirection direction, float tracking, float limit_len) noexcept -> std::optional<Rect>
+auto TextEngine::get_bounding_rect(StringLiteral text, std::string_view family, FontStyle style, TextDirection direction, float tracking, float limit_len, std::string_view language) noexcept -> std::optional<Rect>
 {
-  auto handle = parse(text, family, style, direction, tracking, limit_len);
+  auto handle = parse(text, family, style, direction, tracking, limit_len, language);
   auto& result = _parse_result_pool[handle];
 
   if (!result.generate_complete()) return {};

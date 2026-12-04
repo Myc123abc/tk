@@ -1,6 +1,7 @@
 module;
 
 #include <string>
+#include <string_view>
 #include <cstddef>
 #include <expected>
 #include <memory>
@@ -71,6 +72,7 @@ struct TextConfig
   bool             pos_as_baseline{};
   float            tracking{};  // Additional spacing between grapheme clusters.
   float            limit_len{}; // 0 disables wrapping; positive limits are clamped to the widest grapheme cluster.
+  std::string_view language{};  // BCP 47 tag such as "ja" or "zh-Hans". Empty uses the process locale.
 };
 
 struct TextResult
@@ -81,7 +83,7 @@ struct TextResult
 
 /**
  * Queue scene text on the UI thread after loading its fonts. Use the same text
- * and font settings for drawing. Keep calling tk::update() until ready().
+ * and shaping settings for drawing. Keep calling tk::update() until ready().
  */
 class GlyphUploadBatch
 {
@@ -126,14 +128,16 @@ auto get_text_bounding_rect(StringLiteral text, float size, TextConfig const& cf
  * Visible text generation takes priority, and generated glyphs are not uploaded
  * to the atlas until rendered.
  * @param chars UTF-8 encoded text
+ * @param language BCP 47 tag used for shaping, or empty to use the process locale
  */
-void generate_glyphs_cache(std::string_view path, std::string_view chars) noexcept;
+void generate_glyphs_cache(std::string_view path, std::string_view chars, std::string_view language = {}) noexcept;
 
 /**
  * Queue low-priority disk-cache generation for glyphs produced by UTF-8 bytes.
  * @param chars UTF-8 encoded text
+ * @param language BCP 47 tag used for shaping, or empty to use the process locale
  */
-void generate_glyphs_cache(std::string_view path, std::span<uint8> chars) noexcept;
+void generate_glyphs_cache(std::string_view path, std::span<uint8> chars, std::string_view language = {}) noexcept;
 
 enum class Language
 {
