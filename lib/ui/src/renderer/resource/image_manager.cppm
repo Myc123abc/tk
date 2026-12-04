@@ -4,6 +4,7 @@ module;
 
 #include <deque>
 #include <expected>
+#include <list>
 #include <memory>
 #include <ranges>
 #include <string>
@@ -115,17 +116,19 @@ private:
     ImageHandle image;
     uint        next_row{};
     uint64      copy_fence{};
+    bool        copy_queued{};
     bool        mipmaps_queued{};
   };
+
+  void publish_image_upload(PendingUpload const& upload) noexcept;
 
   std::unordered_map<std::string, Task<LoadResult>> _load_tasks;
   std::unordered_map<std::string, ImageHandle>      _loaded_images;
   std::unordered_map<std::string, ImageInfo>        _image_infos;
   std::unordered_map<std::string, DecodeFailure>    _decoded_failed_images;
   std::deque<DecodeRequest>                         _pending_decodes;
-  std::deque<PendingUpload>                         _pending_uploads;
+  std::list<PendingUpload>                          _pending_uploads;
   std::size_t                                       _pending_pixel_bytes{};
-  bool                                              _image_chunk_queued{};
 
   struct BlurImage
   {

@@ -34,6 +34,7 @@ namespace tk::renderer {
 namespace {
 
 constexpr auto Image_Upload_Bytes_Per_Update = 4uz * 1024 * 1024;
+constexpr auto Image_Upload_Bytes_Per_Turn   = 1uz * 1024 * 1024;
 constexpr auto Pending_Image_Pixel_Budget    = 64uz * 1024 * 1024;
 
 constexpr auto pixel_bytes(uint width, uint height) noexcept -> std::size_t
@@ -72,7 +73,6 @@ void ImageManager::destroy() noexcept
   _destroy_blur_imgs.clear();
   _image_infos.clear();
   _decoded_failed_images.clear();
-  _image_chunk_queued  = false;
   _pending_pixel_bytes = 0;
 }
 
@@ -268,59 +268,90 @@ void ImageManager::update() noexcept
 void ImageManager::update_image_uploads() noexcept
 {
   if (_pending_uploads.empty()) return;
-  auto& upload = _pending_uploads.front();
-  if (upload.copy_fence > g_copy_engine.fence_completed_value()) return;
+  auto const completed_fence = g_copy_engine.fence_completed_value();
 
-  if (upload.next_row == upload.extent.y)
+  for (auto it = _pending_uploads.begin(); it != _pending_uploads.end();)
   {
-    if (!_pool[upload.image].mipmap_descs().empty())
+    auto& upload = *it;
+    if (upload.next_row != upload.extent.y || upload.copy_fence > completed_fence)
     {
-      if (!upload.mipmaps_queued)
-      {
-        g_comp_engine.add_generate_mipmap_image(upload.image);
-        upload.mipmaps_queued = true;
-      }
-      return;
+      ++it;
+      continue;
     }
-    if (auto it = _loaded_images.find(upload.path); it != _loaded_images.end())
+    if (_pool[upload.image].mipmap_descs().empty())
     {
-      auto old = std::exchange(it->second, upload.image);
-      g_renderer.add_frame_render_complete_func([this, old] { destroy(old); });
+      publish_image_upload(upload);
+      it = _pending_uploads.erase(it);
+      continue;
     }
+    if (!upload.mipmaps_queued)
+    {
+      g_comp_engine.add_generate_mipmap_image(upload.image);
+      upload.mipmaps_queued = true;
+    }
+    ++it;
+  }
+
+  auto budget             = Image_Upload_Bytes_Per_Update;
+  auto turns_without_copy = _pending_uploads.size();
+  auto turn_budget  = turns_without_copy == 1 ? budget : Image_Upload_Bytes_Per_Turn;
+  while (budget && turns_without_copy)
+  {
+    auto& upload = _pending_uploads.front();
+    if (upload.next_row == upload.extent.y || upload.copy_fence > completed_fence)
+      --turns_without_copy;
     else
-      _loaded_images.emplace(upload.path, upload.image);
-    _image_infos.at(upload.path) = { upload.extent, upload.use_mipmap };
-    _pending_uploads.pop_front();
-    return;
-  }
+    {
+      auto const row_pitch    = upload.extent.x * 4;
+      auto const padded_pitch = align(row_pitch, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
+      auto const placement    = D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT;
+      auto const turn_bytes   = std::min(budget, turn_budget) / placement * placement;
+      auto const rows         = static_cast<uint>(std::min<std::size_t>(upload.extent.y - upload.next_row, turn_bytes / padded_pitch));
+      // Give this image the first turn next update if the remaining budget can't fit a row.
+      if (!rows) break;
 
-  if (!upload.image)
-  {
-    upload.image = _pool.alloc();
-    _pool[upload.image].init(upload.extent.x, upload.extent.y, ImageFormat::rgba8_unorm, ImageType::srv, upload.use_mipmap);
+      if (!upload.image)
+      {
+        upload.image = _pool.alloc();
+        _pool[upload.image].init(upload.extent.x, upload.extent.y, ImageFormat::rgba8_unorm, ImageType::srv, upload.use_mipmap);
+      }
+      auto const pixels = upload.pixels.get() + static_cast<std::size_t>(upload.next_row) * row_pitch;
+      g_copy_engine.copy(std::vector{ BitmapCopyInfo{ { pixels, upload.extent.x, rows, row_pitch }, { 0, upload.next_row } } }, upload.image);
+      upload.next_row   += rows;
+      upload.copy_queued = true;
+      budget            -= align(padded_pitch * rows, placement);
+      turns_without_copy = _pending_uploads.size();
+    }
+    _pending_uploads.splice(_pending_uploads.end(), _pending_uploads, _pending_uploads.begin());
   }
-  auto const row_pitch = upload.extent.x * 4;
-  auto const padded_pitch = align(row_pitch, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
-  auto const rows = static_cast<uint>(std::min<std::size_t>(upload.extent.y - upload.next_row,
-    std::max(1uz, Image_Upload_Bytes_Per_Update / padded_pitch)));
-  auto const pixels = upload.pixels.get() + static_cast<std::size_t>(upload.next_row) * row_pitch;
-  g_copy_engine.copy(std::vector{ BitmapCopyInfo{ { pixels, upload.extent.x, rows, row_pitch }, { 0, upload.next_row } } }, upload.image);
-  upload.next_row += rows;
-  _image_chunk_queued = true;
+}
+
+void ImageManager::publish_image_upload(PendingUpload const& upload) noexcept
+{
+  if (auto it = _loaded_images.find(upload.path); it != _loaded_images.end())
+  {
+    auto old = std::exchange(it->second, upload.image);
+    g_renderer.add_frame_render_complete_func([this, old] { destroy(old); });
+  }
+  else
+    _loaded_images.emplace(upload.path, upload.image);
+  _image_infos.at(upload.path) = { upload.extent, upload.use_mipmap };
 }
 
 void ImageManager::image_copy_submitted(uint64 fence) noexcept
 {
-  if (!_image_chunk_queued) return;
-  auto& upload = _pending_uploads.front();
-  upload.copy_fence = fence;
-  // The final chunk now lives in GPU staging memory.
-  if (upload.next_row == upload.extent.y)
+  for (auto& upload : _pending_uploads)
   {
-    upload.pixels.reset();
-    _pending_pixel_bytes -= pixel_bytes(upload.extent.x, upload.extent.y);
+    if (!upload.copy_queued) continue;
+    upload.copy_queued = false;
+    upload.copy_fence  = fence;
+    // The final chunk now lives in GPU staging memory.
+    if (upload.next_row == upload.extent.y)
+    {
+      upload.pixels.reset();
+      _pending_pixel_bytes -= pixel_bytes(upload.extent.x, upload.extent.y);
+    }
   }
-  _image_chunk_queued = false;
 }
 
 auto ImageManager::blur(ImageHandle handle, float2 ext, float sigma, uint cnt) noexcept -> ImageHandle
