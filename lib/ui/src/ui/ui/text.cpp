@@ -55,15 +55,34 @@ auto load_fonts(std::span<std::string const> paths) noexcept -> std::vector<std:
   return g_text_engine.load_fonts(paths);
 }
 
-auto text(StringLiteral text, float2 pos, float size, Color color, TextConfig const& cfg) noexcept -> TextResult
+namespace {
+
+auto draw_text(StringLiteral text, float2 pos, float size, Color color, TextConfig const& cfg, std::optional<size_t> id = {}) noexcept -> TextResult
 {
-  if (text.empty()) return {};
+  if (text.empty())
+  {
+    if (id) g_ctx.frame_data()->clear_text_fallback(*id);
+    return {};
+  }
   auto const item_pos = pos;
   detail::adjust_pos(pos);
   detail::adjust_scale(size);
-  auto result = g_ctx.text(text, pos, size, color, cfg);
+  auto result = g_ctx.text(text, pos, size, color, cfg, id);
   g_ctx.register_item({ item_pos, item_pos + result.extent });
   return result;
+}
+
+}
+
+auto text(StringLiteral text, float2 pos, float size, Color color, TextConfig const& cfg) noexcept -> TextResult
+{
+  return draw_text(text, pos, size, color, cfg);
+}
+
+auto text(StringID name, StringLiteral text, float2 pos, float size, Color color, TextConfig const& cfg) noexcept -> TextResult
+{
+  g_ctx.check_draw();
+  return draw_text(text, pos, size, color, cfg, g_ctx.generic_id(name));
 }
 
 auto text(StringLiteral text, float size, TextConfig const& cfg) noexcept -> TextResult

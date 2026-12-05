@@ -1,3 +1,8 @@
+module;
+
+#include <windows.h>
+#include <imm.h>
+
 module tk.ui.input_system;
 
 namespace {
@@ -20,6 +25,9 @@ void InputSystem::update() noexcept
 {
   using enum KeyState;
 
+  text_events.clear();
+  text_event_window  = {};
+  text_click_window  = {};
   _mouse_move_delta  = {};
   _mouse_wheel_delta = {};
 
@@ -44,6 +52,129 @@ void InputSystem::update() noexcept
       _active_keys.reset(i);
     }
   }
+}
+
+void InputSystem::queue_text_codepoint(HWND window, uint codepoint) noexcept
+{
+  if (codepoint < 0x20 || (codepoint >= 0x7f && codepoint <= 0x9f) ||
+      codepoint == 0x2028 || codepoint == 0x2029 ||
+      (codepoint >= 0xd800 && codepoint <= 0xdfff) || codepoint > 0x10ffff) return;
+  if (window != text_focus_window && window != text_click_window) return;
+  if (text_event_window != window) text_events.clear();
+  text_event_window = window;
+  text_events.push_back({ .codepoint = codepoint });
+}
+
+void InputSystem::record_typed_character(HWND window, wchar_t unit) noexcept
+{
+  if (unit >= 0xd800 && unit <= 0xdbff)
+  {
+    _high_surrogate = unit;
+    return;
+  }
+
+  auto const high = _high_surrogate;
+  _high_surrogate = {};
+  if (unit < 0xdc00 || unit > 0xdfff)
+    queue_text_codepoint(window, unit);
+  else if (high)
+    queue_text_codepoint(window, 0x10000u + ((high - 0xd800u) << 10) + (unit - 0xdc00u));
+}
+
+void InputSystem::record_text_input_command(HWND window, Key key, bool shift, bool control) noexcept
+{
+  if (ime_composing || (window != text_focus_window && window != text_click_window)) return;
+  switch (key)
+  {
+  case Key::A: case Key::C: case Key::V: case Key::X: case Key::Y: case Key::Z:
+    if (!control) return;
+    break;
+  case Key::Left: case Key::Right: case Key::Home: case Key::End:
+  case Key::Backspace: case Key::Delete: case Key::Return: case Key::Escape:
+    break;
+  default:
+    return;
+  }
+
+  if (text_event_window != window) text_events.clear();
+  text_event_window = window;
+  text_events.push_back({ key, 0, shift, control });
+}
+
+void InputSystem::set_text_click_info(HWND window, int2 pos) noexcept
+{
+  text_click_window       = window;
+  text_click_pos          = pos;
+  text_click_event_offset = text_event_window == window ? text_events.size() : 0;
+}
+
+void InputSystem::update_ime_position(int2 composition, int2 candidate) noexcept
+{
+  auto const position = ImePosition{ composition, candidate };
+  if (_ime_position && *_ime_position == position) return;
+
+  _ime_position = position;
+  apply_ime_position();
+}
+
+void InputSystem::ime_language_changed(HWND window) noexcept
+{
+  if (window == text_focus_window) _positioned_ime_layout = {};
+}
+
+void InputSystem::start_ime_composition(HWND window) noexcept
+{
+  if (window != text_focus_window) return;
+
+  ime_composing = true;
+  // Refresh a new IME when composition starts so the mode indicator can appear on switch.
+  if (_positioned_ime_layout != GetKeyboardLayout(0)) apply_ime_position();
+}
+
+void InputSystem::apply_ime_position() noexcept
+{
+  if (!text_focus_window || !_ime_position) return;
+
+  auto const window = text_focus_window;
+  auto const layout = GetKeyboardLayout(0);
+  _positioned_ime_layout = {};
+  if (auto ime = ImmGetContext(window))
+  {
+    auto const [top, bottom] = *_ime_position;
+    auto       composition     = COMPOSITIONFORM{ CFS_FORCE_POSITION, { top.x, top.y } };
+    auto       candidate       = CANDIDATEFORM{ 0, CFS_CANDIDATEPOS, { bottom.x, bottom.y } };
+    auto const composition_set = ImmSetCompositionWindow(ime, &composition);
+    auto const candidate_set   = ImmSetCandidateWindow(ime, &candidate);
+    ImmReleaseContext(window, ime);
+    if (composition_set && candidate_set) _positioned_ime_layout = layout;
+  }
+}
+
+void InputSystem::blur_text_input() noexcept
+{
+  auto const window = text_focus_window;
+  auto const cancel = ime_composing;
+
+  text_focus_window      = {};
+  text_focus_id          = {};
+  text_focus_seen        = false;
+  ime_composing          = false;
+  _high_surrogate        = {};
+  _positioned_ime_layout = {};
+  _ime_position.reset();
+
+  if (window && cancel)
+    if (auto ime = ImmGetContext(window))
+    {
+      ImmNotifyIME(ime, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+      ImmReleaseContext(window, ime);
+    }
+}
+
+void InputSystem::finish_text_input_frame() noexcept
+{
+  if (text_focus_window && !text_focus_seen) blur_text_input();
+  text_focus_seen = false;
 }
 
 void InputSystem::key_down(Key key, bool repeat) noexcept

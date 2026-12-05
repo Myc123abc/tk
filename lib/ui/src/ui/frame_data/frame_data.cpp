@@ -442,12 +442,38 @@ void FrameData::build_render_cmd(DrawCmd const& cmd, uint& idx) noexcept
 
   case Type::add_text:
   {
-    auto const& result = g_text_engine.get_parse_result(cmd.data.add_text.handle);
-    if (!result.generate_complete())
-      break;
+    auto const& draw = cmd.data.add_text;
+    auto handle = draw.handle;
+    auto pos    = draw.pos;
+    auto scale  = draw.scale;
+    if (draw.fallback)
+    {
+      auto const& request = *draw.fallback;
+      auto& cached = _text_fallbacks[request.id];
+      cached.seen = true;
 
-    auto const  pos    = cmd.data.add_text.pos;
-    auto const  extent = result.extent * cmd.data.add_text.scale;
+      if (g_text_engine.get_parse_result(handle).generate_complete())
+        cached = { request.text_id, draw.scale, request.scroll, true };
+      else if (cached.text_id)
+      {
+        // Resolve the cache key again, since a font reload can retire the old handle.
+        auto const previous = g_text_engine.find_parse_result(*cached.text_id);
+        if (previous && g_text_engine.get_parse_result(*previous).generate_complete())
+        {
+          handle = *previous;
+          scale  = cached.scale;
+          pos.x += request.scroll - cached.scroll;
+        }
+      }
+    }
+
+    auto const& result = g_text_engine.get_parse_result(handle);
+    // Vertical columns depend on glyph ink metrics for their final alignment.
+    if (result.direction == TextDirection::vertical && !result.generate_complete())
+      break;
+    if (draw.pos_as_baseline)
+      (result.direction == TextDirection::horizontal ? pos.y : pos.x) -= result.ascender * scale;
+    auto const extent = result.extent * scale;
     auto const  bounds = std::array
     {
       pos,
@@ -458,7 +484,7 @@ void FrameData::build_render_cmd(DrawCmd const& cmd, uint& idx) noexcept
     auto const glyph_padding = (result.direction == TextDirection::vertical ? extent.x : extent.y) + 2.f;
     if (should_cull(bounds, glyph_padding))
       break;
-    _add_text(cmd.data.add_text.handle, cmd.data.add_text.pos, cmd.data.add_text.scale, cmd.data.add_text.inner_color, cmd.data.add_text.outer_color, cmd.data.add_text.outline_width);
+    _add_text(handle, pos, scale, draw.inner_color, draw.outer_color, draw.outline_width);
     break;
   }
 

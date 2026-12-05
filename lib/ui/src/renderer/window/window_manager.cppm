@@ -55,7 +55,6 @@ public:
 private:
   void message_process(MSG const& msg) noexcept;
 
-  void update() noexcept;
   void update_monitor(HWND handle, float2 cursor_pos, int2& left_button_down_window_cursor_pos) noexcept;
   void update_monitors() noexcept;
   void update_fullscreen_window() noexcept;

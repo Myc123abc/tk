@@ -3,9 +3,8 @@
 1. The public text API handles empty text and converts size, tracking, and wrapping
    limits to the internal text coordinate system.
 
-2. Look up the parse-result cache before doing new work. Return the matching ready
-   result, a last-ready fallback for the same text and direction, or the matching
-   pending result. Continue parsing only when there is no matching cache entry.
+2. Look up the parse-result cache by text and layout settings. Return the exact
+   ready or pending result. Continue parsing only when there is no matching entry.
 
 3. Resolve fonts at grapheme boundaries. Group adjacent graphemes using the same
    font into font runs.
@@ -31,11 +30,8 @@
      inputs before applying provisional tracking and wrapping.
 
 8. Cache the new parse result, even if some glyphs are still pending.
-   - If ready, finalize it and record it as the last-ready result for this text
-     and direction.
-   - If pending, register it for completion during updates. Return a last-ready
-     fallback for the same text and direction when available; otherwise return
-     the pending result itself.
+   - If ready, finalize it immediately.
+   - If pending, register it for completion during updates.
 
 9. During updates, load cached bitmaps or generate new ones, pack them into glyph
    atlases, and schedule their GPU uploads. Once every glyph required by a pending
@@ -44,7 +40,6 @@
    - For vertical text, restore saved advances and extent if present, prepare
      layout using actual glyph bounds, and reapply saved tracking and wrapping.
    - Finalize the result and remove it from the generating set.
-   - A subsequent parse/cache lookup promotes it to the last-ready result.
 
 ## Finalization
 
@@ -58,13 +53,12 @@ Finalization does not shape text, generate bitmaps, apply tracking, or wrap line
 
 ## Public API Results and Rendering
 
-The public text API returns scaled extent and ascender values. If no ready
-fallback exists while glyphs are pending, these values are provisional.
-Horizontal and vertical layouts never serve as fallbacks for each other.
-The bounding-rectangle API returns no rectangle while its selected result is
-pending.
+The public text API returns scaled extent and ascender values for the requested
+layout. These values can be provisional while glyphs are pending. The
+bounding-rectangle API returns no rectangle while its result is pending.
 
-Drawing text queues a draw command. During command processing, a pending result
-causes the entire text command to be skipped until it is ready; no loading
-placeholder or partial text is drawn. Ready results produce glyph vertices using
-their layout offsets, glyph positions, and atlas textures.
+Horizontal draw commands emit available glyphs and use the shaped advances to
+reserve space for pending glyphs. Vertical text waits for its final ink-based
+layout before drawing. The named text overload and text inputs can temporarily
+draw the last ready layout for the same UI ID. The cache is scoped to the window
+and empty text clears its entry.

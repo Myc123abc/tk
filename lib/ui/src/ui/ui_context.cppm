@@ -80,7 +80,9 @@ public:
 
   auto is_hover_on(size_t id, Rect rc) noexcept -> bool;
   auto is_hover_on(size_t id, float2 left_top, float2 right_bottom) noexcept { return is_hover_on(id, { left_top, right_bottom }); }
-  auto transform_widget_rect(Rect rect) const noexcept -> Rect;
+  auto register_widget(Rect rect, bool blocks_window_move = true) noexcept -> Rect;
+  auto widget_to_client(float2 pos) const noexcept -> float2;
+  auto client_to_widget(float2 pos) const noexcept -> float2;
   void add_move_invalid_area(Rect rect) noexcept;
   void register_item(Rect rect) noexcept;
   void custom_transform_beg() noexcept { ++_custom_transform_depth; }
@@ -113,7 +115,7 @@ public:
   auto ping_pong(bool b, size_t id, double dur, Tween::Ease ease = {}) noexcept { return ping_pong(b, id, dur, dur, ease); }
 
   auto image(std::string_view path, float2 left_top, float2 right_bottom, uint8 alpha, std::optional<ImageConfig> cfg) noexcept -> std::expected<void, ImageLoadErrorType>;
-  auto text(StringLiteral text, float2 pos, float size, Color inner_color, TextConfig const& cfg) noexcept -> TextResult;
+  auto text(StringLiteral text, float2 pos, float size, Color inner_color, TextConfig const& cfg, std::optional<size_t> id = {}) noexcept -> TextResult;
   auto get_text_bounding_rect(StringLiteral text, float size, TextConfig const& cfg) noexcept -> std::optional<Rect>;
   void render(TextLayout const& layout) noexcept;
 
@@ -141,6 +143,7 @@ public:
   void viewport_end();
 
 private:
+  auto widget_hit_rect(Rect rect) const noexcept -> Rect;
   void create_current_window(std::optional<float2> pos, float2 extent, Backdrop const& backdrop) noexcept;
   void update_window_config(WindowConfig const& cfg) noexcept;
 

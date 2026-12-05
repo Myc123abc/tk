@@ -68,7 +68,7 @@ public:
   auto parse(StringLiteral text, std::string_view family, FontStyle style, TextDirection direction, float tracking, float limit_len, std::string_view language = {}) noexcept -> TextParseResultHandle;
 
   auto& get_parse_result(TextParseResultHandle handle) const noexcept { return _parse_result_pool[handle]; }
-  auto try_to_get_parse_result(uint64 text_id, uint64 direction_fallback_id, uint64 any_direction_fallback_id) noexcept -> std::optional<TextParseResultHandle>;
+  auto find_parse_result(uint64 text_id) const noexcept -> std::optional<TextParseResultHandle>;
 
   auto get_bounding_rect(StringLiteral text, std::string_view family = {}, FontStyle style = {}, TextDirection direction = {}, float tracking = {}, float limit_len = {}, std::string_view language = {}) noexcept -> std::optional<Rect>;
 
@@ -78,37 +78,24 @@ public:
   void clear_pending_copy_glyphs() noexcept;
   void postprocess() noexcept;
 
+  auto glyph_ready(GlyphKey const& key) const noexcept { return _glyph_store.contains(key); }
   auto const& get_glyph_info(GlyphKey const& key) const noexcept { return _glyph_store.info(key); }
   auto glyph_atlas(uint index) const noexcept { return _glyph_store.atlas(index); }
 
 private:
-  struct TextCacheIDs
-  {
-    uint64 text_id{};
-    uint64 direction_fallback_id{};
-    uint64 any_direction_fallback_id{};
-  };
-
-  template <typename T>
-  using TextMap               = std::unordered_map<size_t, T>;
-  using ParseResultMap        = std::unordered_map<uint64, TextParseResultHandle>;
-  using MissingTextCacheIDs   = std::vector<TextCacheIDs>;
+  using ParseResultMap      = std::unordered_map<uint64, TextParseResultHandle>;
+  using MissingTextCacheIDs = std::vector<uint64>;
 
   auto shape_glyphs(std::string_view text, FontStyleKey style, TextDirection direction, std::string_view language, auto&& consume) noexcept -> ResolvedText;
   void queue_pending_missing_glyphs() noexcept;
   void reload_missing_glyphs() noexcept;
   void remove_missing_glyphs(FontStyleKey key) noexcept;
-  auto find_ready_parse_result(uint64 direction_fallback_id, uint64 any_direction_fallback_id) const noexcept -> std::optional<TextParseResultHandle>;
-  void cache_ready_parse_result(TextParseResultHandle handle, uint64 direction_fallback_id, uint64 any_direction_fallback_id) noexcept;
-  void remove_ready_parse_result(TextParseResultHandle handle, uint64 direction_fallback_id, uint64 any_direction_fallback_id) noexcept;
 
   FontRegistry                                                      _font_registry;
   TextShaper                                                        _shaper;
   GlyphStore                                                        _glyph_store;
   FontStyleMap<MissingTextCacheIDs>                                 _cached_texts_with_missing_glyphs;
   ParseResultMap                                                    _cached_text_parse_results;
-  TextMap<TextParseResultHandle>                                    _last_ready_text_parse_results;
-  TextMap<TextParseResultHandle>                                    _last_ready_any_direction_text_parse_results;
   ParseResultPool                                                   _parse_result_pool;
   std::vector<TextParseResultHandle>                                _discard_text_parse_result_handles;
   std::unordered_set<TextParseResultHandle>                         _generating_results;

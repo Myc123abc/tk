@@ -118,7 +118,12 @@ public:
   auto set_monitor(std::string monitor) noexcept { _monitor = monitor; }
 
   void add_move_invalid_area(Rect rect) noexcept;
-  void clear_move_invalid_areas() noexcept { _move_invalid_areas.clear(); }
+  void add_text_cursor_area(Rect rect) noexcept;
+  void clear_interaction_areas() noexcept
+  {
+    _move_invalid_areas.clear();
+    _text_cursor_areas.clear();
+  }
 
   auto& cfg() noexcept { return _cfg; }
   auto& cfg() const noexcept { return _cfg; }
@@ -164,6 +169,7 @@ private:
   Rect                 _backup_rect{};
   std::string          _monitor{};
   std::vector<Rect>    _move_invalid_areas;
+  std::vector<Rect>    _text_cursor_areas;
   HWND                 _blur_window{};
   Compositor::Resource _blur_res{};
   ui::WindowConfig     _cfg{};

@@ -131,7 +131,7 @@ void UIContext::begin(StringID name, std::optional<float2> extent, std::optional
   else
     set_render_pos(0, 0);
 
-  _wnd->clear_move_invalid_areas();
+  _wnd->clear_interaction_areas();
   _wnd_ctx->frame_data.clear();
   if (_wnd->is_fullscreen())
     _wnd->add_move_invalid_area({ 0, 0, static_cast<LONG>(_wnd->width()), static_cast<LONG>(_wnd->height()) });
@@ -445,6 +445,7 @@ void UIContext::clear_state_unfocused_window() noexcept
 
 void UIContext::postprocess_render() noexcept
 {
+  g_input_sys.finish_text_input_frame();
   auto cursor_pos = get_cursor_pos();
 
   // clear state
@@ -590,7 +591,36 @@ auto UIContext::cursor_pos_for_widget() const noexcept -> float2
   return cursor;
 }
 
-auto UIContext::transform_widget_rect(Rect rect) const noexcept -> Rect
+auto UIContext::widget_to_client(float2 pos) const noexcept -> float2
+{
+  pos = (pos + get_render_pos()) * _wnd->scale();
+  if (!_viewport_stack.empty()) pos = _viewport_stack.back().transform * pos;
+  return pos - _wnd->content_pos();
+}
+
+auto UIContext::client_to_widget(float2 pos) const noexcept -> float2
+{
+  pos += _wnd->content_pos();
+  if (!_viewport_stack.empty())
+    pos = _viewport_stack.back().transform.inverse().value_or(Matrix{}) * pos;
+  return pos / _wnd->scale() - get_render_pos();
+}
+
+auto UIContext::register_widget(Rect rect, bool blocks_window_move) noexcept -> Rect
+{
+  check_draw();
+  err_if(has_custom_transform(), "widgets cannot be used inside transform_beg()/transform_end()");
+  register_item(rect);
+
+  auto const scale  = _wnd->scale();
+  auto const origin = get_render_pos() * scale - _wnd->content_pos();
+  auto const hit    = widget_hit_rect(rect * scale + origin);
+  if (blocks_window_move && !hit.empty())
+    _wnd->add_move_invalid_area(hit);
+  return hit;
+}
+
+auto UIContext::widget_hit_rect(Rect rect) const noexcept -> Rect
 {
   auto const window_rect = Rect{ 0, 0, _wnd->width(), _wnd->height() };
   if (!_viewport_stack.empty())
@@ -621,7 +651,7 @@ void UIContext::add_move_invalid_area(Rect rect) noexcept
   if (is_use_title_bar_now() && !draw_title_bar)
     rect.adjust_left_top({ 0, Title_Bar_Height }).adjust_right_bottom({ 0, Title_Bar_Height });
 
-  rect = transform_widget_rect(rect * _wnd->scale());
+  rect = widget_hit_rect(rect * _wnd->scale());
   auto clipped = intersect(rect, { 0, 0, static_cast<float>(_wnd->width()), static_cast<float>(_wnd->height()) });
   if (!clipped.empty())
     _wnd->add_move_invalid_area(clipped);
@@ -820,14 +850,16 @@ auto UIContext::image(std::string_view path, float2 left_top, float2 right_botto
   return std::unexpected(res.error());
 }
 
-auto UIContext::text(StringLiteral text, float2 pos, float size, Color inner_color, TextConfig const& cfg) noexcept -> TextResult
+auto UIContext::text(StringLiteral text, float2 pos, float size, Color inner_color, TextConfig const& cfg, std::optional<size_t> id) noexcept -> TextResult
 {
   assert(!text.empty());
   check_draw();
 
   auto draw_scale    = size / FT_Pixel_Size;
   auto scale         = draw_scale / _wnd->scale();
-  auto result_handle = g_text_engine.parse(text, cfg.family, cfg.style, cfg.direction, cfg.tracking / scale, cfg.limit_len / scale, cfg.language);
+  auto tracking      = cfg.tracking / scale;
+  auto limit         = cfg.limit_len / scale;
+  auto result_handle = g_text_engine.parse(text, cfg.family, cfg.style, cfg.direction, tracking, limit, cfg.language);
   auto const& result = g_text_engine.get_parse_result(result_handle);
   if (_wnd_ctx->auto_size && _wnd_ctx->first_time_call && !result.generate_complete())
     _wnd_ctx->auto_size_waiting_for_content = true;
@@ -836,14 +868,10 @@ auto UIContext::text(StringLiteral text, float2 pos, float size, Color inner_col
 
   if (inner_color.a)
   {
-    if (cfg.pos_as_baseline)
-    {
-      if (cfg.direction == TextDirection::horizontal)
-        pos.y -= result.ascender * draw_scale;
-      else
-        pos.x -= result.ascender * draw_scale;
-    }
-    frame_data()->add_text(result_handle, pos, draw_scale, inner_color, cfg.outer_color, cfg.outline_width * _wnd->scale());
+    auto fallback = std::optional<FrameData::TextFallback>{};
+    if (id)
+      fallback = FrameData::TextFallback{ *id, get_text_id(text, cfg.family, cfg.style, cfg.direction, tracking, limit, cfg.language) };
+    frame_data()->add_text(result_handle, pos, draw_scale, inner_color, cfg.outer_color, cfg.outline_width * _wnd->scale(), cfg.pos_as_baseline, fallback);
   }
 
   return { extent, ascender };

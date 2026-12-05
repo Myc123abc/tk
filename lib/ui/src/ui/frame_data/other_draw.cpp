@@ -1,5 +1,6 @@
 module;
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <optional>
@@ -272,10 +273,10 @@ void FrameData::_add_image_rounded(ImageHandle handle, float2 left_top, float2 r
   _sampled_images.emplace(handle);
 }
 
-void FrameData::add_text(TextParseResultHandle handle, float2 pos, float scale, Color inner_color, Color outer_color, float outline_width) noexcept
+void FrameData::add_text(TextParseResultHandle handle, float2 pos, float scale, Color inner_color, Color outer_color, float outline_width, bool pos_as_baseline, std::optional<TextFallback> fallback) noexcept
 {
   auto& cmd = _draw_cmds.emplace_back(DrawCmd::Type::add_text);
-  cmd.data.add_text = { handle, pos, scale, inner_color, outer_color, outline_width };
+  cmd.data.add_text = { handle, pos, scale, inner_color, outer_color, outline_width, pos_as_baseline, fallback };
 }
 
 void FrameData::_add_text(TextParseResultHandle handle, float2 pos, float scale, Color inner_color, Color outer_color, float outline_width) noexcept
@@ -284,14 +285,25 @@ void FrameData::_add_text(TextParseResultHandle handle, float2 pos, float scale,
   // Color glyph ink can start outside the font-metric origin.
   pos += result.layout_offset * scale;
 
-  auto cnt = result.advances.size();
+  auto const all_ready = result.generate_complete();
+  auto ready = [&](auto const& key) { return all_ready || g_text_engine.glyph_ready(key); };
+  auto const count = all_ready ? result.glyph_info_keys.size() :
+    static_cast<size_t>(std::ranges::count_if(result.glyph_info_keys, ready));
+  if (count == 0) return;
 
-  auto [vertices, indices] = expand_beg(4 * cnt, 6 * cnt);
+  auto [vertices, indices] = expand_beg(4 * count, 6 * count);
   auto vtx_offset = 0, idx_offset = 0;
   auto ascender   = result.direction == TextDirection::vertical ? 0 : result.ascender;
-  for (auto i = 0; i < cnt; ++i)
+  for (auto i = 0u; i < result.glyph_info_keys.size(); ++i)
   {
-    auto const& info = g_text_engine.get_glyph_info(result.glyph_info_keys[i]);
+    auto const& key = result.glyph_info_keys[i];
+    if (!ready(key))
+    {
+      // Preserve the shaped position of the following glyphs.
+      pos += result.advances[i] * scale;
+      continue;
+    }
+    auto const& info = g_text_engine.get_glyph_info(key);
 
     auto const atlas = g_text_engine.glyph_atlas(info.glyph_atlas_index);
     _sampled_images.emplace(atlas);

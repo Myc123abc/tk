@@ -84,43 +84,10 @@ void TextEngine::queue_pending_missing_glyphs() noexcept
       _glyph_store.emplace(key);
 }
 
-auto TextEngine::find_ready_parse_result(uint64 direction_fallback_id, uint64 any_direction_fallback_id) const noexcept -> std::optional<TextParseResultHandle>
-{
-  if (auto it = _last_ready_text_parse_results.find(direction_fallback_id); it != _last_ready_text_parse_results.end())
-    return it->second;
-  if (auto it = _last_ready_any_direction_text_parse_results.find(any_direction_fallback_id); it != _last_ready_any_direction_text_parse_results.end())
-    return it->second;
-  return {};
-}
-
-void TextEngine::cache_ready_parse_result(TextParseResultHandle handle, uint64 direction_fallback_id, uint64 any_direction_fallback_id) noexcept
-{
-  _last_ready_text_parse_results[direction_fallback_id]                   = handle;
-  _last_ready_any_direction_text_parse_results[any_direction_fallback_id] = handle;
-}
-
-void TextEngine::remove_ready_parse_result(TextParseResultHandle handle, uint64 direction_fallback_id, uint64 any_direction_fallback_id) noexcept
-{
-  if (auto it = _last_ready_text_parse_results.find(direction_fallback_id); it != _last_ready_text_parse_results.end() && it->second == handle)
-    _last_ready_text_parse_results.erase(it);
-  if (auto it = _last_ready_any_direction_text_parse_results.find(any_direction_fallback_id); it != _last_ready_any_direction_text_parse_results.end() && it->second == handle)
-    _last_ready_any_direction_text_parse_results.erase(it);
-}
-
-auto TextEngine::try_to_get_parse_result(uint64 text_id, uint64 direction_fallback_id, uint64 any_direction_fallback_id) noexcept -> std::optional<TextParseResultHandle>
+auto TextEngine::find_parse_result(uint64 text_id) const noexcept -> std::optional<TextParseResultHandle>
 {
   if (auto it = _cached_text_parse_results.find(text_id); it != _cached_text_parse_results.end())
-  {
-    auto const& result = _parse_result_pool[it->second];
-    if (result.generate_complete())
-    {
-      cache_ready_parse_result(it->second, direction_fallback_id, any_direction_fallback_id);
-      return it->second;
-    }
-    if (auto fallback = find_ready_parse_result(direction_fallback_id, any_direction_fallback_id))
-      return fallback;
     return it->second;
-  }
   return {};
 }
 
@@ -166,11 +133,9 @@ auto TextEngine::parse(StringLiteral text, std::string_view family, FontStyle st
 {
   assert(!text.empty());
 
-  auto const id                        = get_text_id(text, family, style, direction, tracking, limit_len, language);
-  auto const direction_fallback_id     = hash(text.id(), direction, language);
-  auto const any_direction_fallback_id = hash(text.id(), language);
-  if (auto result = try_to_get_parse_result(id, direction_fallback_id, any_direction_fallback_id))
-    return *result;
+  auto const id = get_text_id(text, family, style, direction, tracking, limit_len, language);
+  if (auto handle = find_parse_result(id))
+    return *handle;
 
   auto result          = ParseResult{ text.view(), direction };
   auto glyph_style_key = FontStyleKey(family, style);
@@ -182,7 +147,7 @@ auto TextEngine::parse(StringLiteral text, std::string_view family, FontStyle st
   });
 
   if (resolved.has_missing_glyphs)
-    _cached_texts_with_missing_glyphs[glyph_style_key].emplace_back(id, direction_fallback_id, any_direction_fallback_id);
+    _cached_texts_with_missing_glyphs[glyph_style_key].push_back(id);
 
   if (direction == TextDirection::horizontal)
   {
@@ -229,12 +194,6 @@ auto TextEngine::parse(StringLiteral text, std::string_view family, FontStyle st
     _generating_results.emplace(handle);
 
   _parse_result_pool[handle] = std::move(result);
-
-  if (is_generate_complete)
-    cache_ready_parse_result(handle, direction_fallback_id, any_direction_fallback_id);
-  else if (auto fallback = find_ready_parse_result(direction_fallback_id, any_direction_fallback_id))
-    return *fallback;
-
   return handle;
 }
 
@@ -250,13 +209,12 @@ void TextEngine::reload_missing_glyphs() noexcept
 
 void TextEngine::remove_missing_glyphs(FontStyleKey key) noexcept
 {
-  for (auto [id, direction_fallback_id, any_direction_fallback_id] : _cached_texts_with_missing_glyphs[key])
+  for (auto id : _cached_texts_with_missing_glyphs[key])
   {
     auto it = _cached_text_parse_results.find(id);
     assert(it != _cached_text_parse_results.end());
     auto handle = it->second;
     assert(handle.valid());
-    remove_ready_parse_result(handle, direction_fallback_id, any_direction_fallback_id);
     _discard_text_parse_result_handles.emplace_back(handle);
     _cached_text_parse_results.erase(it);
   }

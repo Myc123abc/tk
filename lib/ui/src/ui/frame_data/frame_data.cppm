@@ -67,6 +67,8 @@ public:
   void clear() noexcept
   {
     _draw_cmds.clear();
+    std::erase_if(_text_fallbacks, [](auto const& entry) { return !entry.second.seen; });
+    for (auto& [id, cache] : _text_fallbacks) cache.seen = false;
     _vertices.clear();
     _indices.clear();
     _render_cmds.clear();
@@ -92,6 +94,13 @@ public:
     _discard_vtx_beg               = {};
     _clear_composite_image_cmd_idx = {};
   }
+
+  struct TextFallback
+  {
+    size_t id{};
+    uint64 text_id{};
+    float  scroll{};
+  };
 
   struct DrawCmd
   {
@@ -224,12 +233,14 @@ public:
 
       struct
       {
-        TextParseResultHandle handle;
-        float2                pos;
-        float                 scale{};
-        Color                 inner_color{};
-        Color                 outer_color{};
-        float                 outline_width{};
+        TextParseResultHandle       handle;
+        float2                      pos;
+        float                       scale{};
+        Color                       inner_color{};
+        Color                       outer_color{};
+        float                       outline_width{};
+        bool                        pos_as_baseline{};
+        std::optional<TextFallback> fallback;
       } add_text;
 
       struct
@@ -317,7 +328,9 @@ public:
   void add_image(ImageHandle handle, float2 left_top, float2 right_bottom, uint8 alpha, std::span<float2> uvs) noexcept;
   void add_image(ImageHandle handle, float2 p0, float2 p1, float2 p2, float2 p3, uint8 alpha, std::span<float2> uvs) noexcept;
   void add_image_rounded(ImageHandle handle, float2 left_top, float2 right_bottom, uint8 alpha, std::span<float2> uvs, float rounding, Flag<CornerFlag> flags) noexcept;
-  void add_text(TextParseResultHandle handle, float2 pos, float scale, Color inner_color, Color outer_color, float outline_width) noexcept;
+  void add_text(TextParseResultHandle handle, float2 pos, float scale, Color inner_color, Color outer_color, float outline_width, bool pos_as_baseline = false, std::optional<TextFallback> fallback = {}) noexcept;
+
+  void clear_text_fallback(size_t id) noexcept { _text_fallbacks.erase(id); }
 
   void path_begin(float2 p0) noexcept;
   void add_path_line_to(float2 p) noexcept;
@@ -396,6 +409,15 @@ private:
 
   void validate_draw_cmds() const noexcept;
   void build_render_cmd(DrawCmd const& cmd, uint& idx) noexcept;
+
+  struct ReadyTextLayout
+  {
+    std::optional<uint64> text_id;
+    float                 scale{};
+    float                 scroll{};
+    bool                  seen{};
+  };
+  std::unordered_map<size_t, ReadyTextLayout> _text_fallbacks;
 
   using Vertex = renderer::Vertex;
 

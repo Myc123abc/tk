@@ -77,6 +77,10 @@ void TestWindow1::draw() noexcept
   pen.y += padding.y;
 
   if (!is_confirm_window_closed) close_confirm_window();
+
+  // text input
+  static auto text = std::string{};
+  ui::text_input(pen, { 360, 34 }, 17, 0x172033ff, text);
 }
 
 void TestWindow1::close_confirm_window() noexcept

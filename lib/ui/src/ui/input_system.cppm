@@ -2,6 +2,9 @@ module;
 
 #include <array>
 #include <bitset>
+#include <optional>
+#include <vector>
+#include <windows.h>
 
 export module tk.ui.input_system;
 
@@ -31,6 +34,35 @@ public:
   void key_down(Key key, bool repeat = false) noexcept;
   void key_up(Key key) noexcept;
 
+  struct TextEvent
+  {
+    Key  key{};
+    uint codepoint{};
+    bool shift{};
+    bool control{};
+  };
+
+  void record_typed_character(HWND window, wchar_t unit) noexcept;
+  void queue_text_codepoint(HWND window, uint codepoint) noexcept;
+  void record_text_input_command(HWND window, Key key, bool shift, bool control) noexcept;
+  void set_text_click_info(HWND window, int2 pos) noexcept;
+  void blur_text_input() noexcept;
+  void finish_text_input_frame() noexcept;
+
+  void update_ime_position(int2 composition, int2 candidate) noexcept;
+  void ime_language_changed(HWND window) noexcept;
+  void start_ime_composition(HWND window) noexcept;
+
+  HWND                   text_focus_window{};
+  size_t                 text_focus_id{};
+  bool                   text_focus_seen{};
+  bool                   ime_composing{};
+  HWND                   text_click_window{};
+  int2                   text_click_pos{};
+  size_t                 text_click_event_offset{};
+  HWND                   text_event_window{};
+  std::vector<TextEvent> text_events;
+
   void add_mouse_move_delta(int2 delta) noexcept { _mouse_move_delta += delta; }
   auto mouse_move_delta() const noexcept { return _mouse_move_delta; }
 
@@ -38,6 +70,16 @@ public:
   auto mouse_wheel_delta() const noexcept { return _mouse_wheel_delta; }
 
 private:
+  struct ImePosition
+  {
+    int2 composition;
+    int2 candidate;
+
+    auto operator==(ImePosition const&) const noexcept -> bool = default;
+  };
+
+  void apply_ime_position() noexcept;
+
   struct KeyContext
   {
     KeyState state{};
@@ -55,6 +97,9 @@ private:
   std::bitset<Key_Count>            _active_keys;
   int2                              _mouse_move_delta{};
   float                             _mouse_wheel_delta{};
+  wchar_t                           _high_surrogate{};
+  std::optional<ImePosition>        _ime_position;
+  HKL                               _positioned_ime_layout{};
 };
 
 auto& g_input_sys = InputSystem::instance();

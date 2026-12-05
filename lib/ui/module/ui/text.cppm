@@ -111,11 +111,21 @@ private:
  */
 auto text(StringLiteral text, float2 pos, float size, Color color, TextConfig const& cfg = {}) noexcept -> TextResult;
 
+// Keep this text instance's last ready layout while the current glyphs load.
+// The name must be unique in the current UI ID scope and stable across edits.
+// The result describes the current layout. Empty text clears the fallback.
+auto text(StringID name, StringLiteral text, float2 pos, float size, Color color, TextConfig const& cfg = {}) noexcept -> TextResult;
+
 /**
  * get parse result of text with sepcific config
  * @return text parse result
  */
 auto text(StringLiteral text, float size, TextConfig const& cfg = {}) noexcept -> TextResult;
+
+// Edit a single-line UTF-8 string. Keep the same string object across frames.
+// Position is the field's top left. TextConfig supplies font and styling.
+// Enter and Escape release focus. Returns true when the value changes.
+auto text_input(float2 pos, float2 extent, float size, Color color, std::string& value, TextConfig const& cfg = {}) noexcept -> bool;
 
 /**
  * Get bounding rectangle of the text in specific size.

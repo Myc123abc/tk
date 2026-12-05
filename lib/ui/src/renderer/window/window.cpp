@@ -3,6 +3,7 @@ module;
 #include <windows.h>
 
 #include <algorithm>
+#include <cassert>
 #include <optional>
 
 module tk.renderer;
@@ -163,6 +164,12 @@ void Window::add_move_invalid_area(Rect rect) noexcept
   }
 
   _move_invalid_areas.emplace_back(rect);
+}
+
+void Window::add_text_cursor_area(Rect rect) noexcept
+{
+  assert(_handle && !rect.empty());
+  _text_cursor_areas.push_back(rect);
 }
 
 void Window::destroy() const noexcept

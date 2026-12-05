@@ -52,4 +52,19 @@ private:
   std::vector<char> _grapheme_breaks;
 };
 
+auto get_grapheme_offsets(std::string_view text) noexcept
+{
+  auto offsets = std::vector<uint>{ 0 };
+  if (!text.empty())
+  {
+    auto iterator = GraphemeIterator{ text };
+    for (auto i = iterator.begin(); i < iterator.end();)
+    {
+      i = iterator.next(i);
+      offsets.push_back(i);
+    }
+  }
+  return offsets;
+}
+
 }

@@ -1,6 +1,7 @@
 module;
 
 #include <shellscalingapi.h>
+#include <windowsx.h>
 
 #include <algorithm>
 #include <cassert>
@@ -53,10 +54,10 @@ auto fit_to_work_area(Rect rect, Rect work_area) noexcept -> Rect
   return { pos, pos + extent };
 }
 
-void set_cursor(ResizeType type) noexcept
+void set_cursor(ResizeType type, bool text_cursor) noexcept
 {
   using enum ResizeType;
-  auto cursor = IDC_ARROW;
+  auto cursor = text_cursor ? IDC_IBEAM : IDC_ARROW;
   switch (type)
   {
   case top:
@@ -163,7 +164,7 @@ void WindowManager::message_process() noexcept
     DispatchMessageW(&msg);
     message_process(msg);
   }
-  update();
+  update_cursor();
 }
 
 void WindowManager::destroy() noexcept
@@ -352,8 +353,40 @@ LRESULT CALLBACK WindowManager::wnd_proc(HWND handle, UINT msg, WPARAM w_param, 
     g_input_sys.key_down(key, repeat);
     if (specific_key != key)
       g_input_sys.key_down(specific_key, repeat);
+    if (msg == WM_KEYDOWN)
+      g_input_sys.record_text_input_command(handle, key, GetKeyState(VK_SHIFT) < 0, GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0);
     break;
   }
+
+  case WM_CHAR:
+    g_input_sys.record_typed_character(handle, static_cast<wchar_t>(w_param));
+    return 0;
+
+  case WM_UNICHAR:
+    if (w_param == UNICODE_NOCHAR) return TRUE;
+    if (w_param <= 0x10ffff) g_input_sys.queue_text_codepoint(handle, static_cast<uint>(w_param));
+    return 0;
+
+  // TODO: Render IME preedit inline with text_input styling and an underlined composition range.
+  // Read the composition text and caret from WM_IME_COMPOSITION, keep native candidates,
+  // queue glyphs during composition, and apply the committed text as one undoable edit.
+  // Let the default Unicode window procedure display preedit and forward
+  // WM_IME_CHAR as WM_CHAR, so committed text is queued only once.
+  case WM_IME_STARTCOMPOSITION:
+    g_input_sys.start_ime_composition(handle);
+    break;
+
+  case WM_IME_ENDCOMPOSITION:
+    if (g_input_sys.text_focus_window == handle) g_input_sys.ime_composing = false;
+    break;
+
+  case WM_INPUTLANGCHANGE:
+    g_input_sys.ime_language_changed(handle);
+    break;
+
+  case WM_KILLFOCUS:
+    if (g_input_sys.text_focus_window == handle) g_input_sys.blur_text_input();
+    break;
 
   case WM_KEYUP:
   case WM_SYSKEYUP:
@@ -434,6 +467,10 @@ LRESULT CALLBACK WindowManager::wnd_proc(HWND handle, UINT msg, WPARAM w_param, 
     auto& window = windows[handle];
     last_cursor_pos                    = get_cursor_pos();
     left_button_down_window_cursor_pos = window.cursor_pos();
+
+    auto click = POINT{ GET_X_LPARAM(l_param), GET_Y_LPARAM(l_param) };
+    ClientToScreen(handle, &click);
+    g_input_sys.set_text_click_info(handle, int2{ click.x, click.y } - int2{ window.pos() });
 
     SetCapture(handle);
 
@@ -525,6 +562,7 @@ LRESULT CALLBACK WindowManager::wnd_proc(HWND handle, UINT msg, WPARAM w_param, 
   {
     finish_moving_or_resizing(handle);
     g_input_sys.release_all();
+    if (g_input_sys.text_focus_window == handle) g_input_sys.blur_text_input();
     ui::g_ctx.clear_state_unfocused_window();
     break;
   }
@@ -536,21 +574,22 @@ LRESULT CALLBACK WindowManager::wnd_proc(HWND handle, UINT msg, WPARAM w_param, 
   return DefWindowProcW(handle, msg, w_param, l_param);
 }
 
-void WindowManager::update() noexcept
-{
-  update_cursor();
-}
-
 void WindowManager::update_cursor() noexcept
 {
   if (_resizing) return;
   if (GetAsyncKeyState(VK_LBUTTON) < 0) return;
 
-  if (ui::g_ctx.cursor_on_window = get_cursor_on_window(); ui::g_ctx.cursor_on_window)
+  auto const handle = get_cursor_on_window();
+  ui::g_ctx.cursor_on_window = handle;
+  if (handle)
   {
-    auto const& cursor_on_window = _windows[ui::g_ctx.cursor_on_window];
-    _cursor_type = cursor_on_window.get_resize_type(cursor_on_window.cursor_pos());
-    set_cursor(_cursor_type);
+    auto const& window = _windows[handle];
+    auto const  pos    = window.cursor_pos();
+    _cursor_type = window.get_resize_type(pos);
+    auto const text_cursor = _cursor_type == ResizeType::none && !window._text_cursor_areas.empty() &&
+      IsWindowEnabled(handle) &&
+      std::ranges::any_of(window._text_cursor_areas, [pos](Rect const& rect) { return rect.contains(pos); });
+    set_cursor(_cursor_type, text_cursor);
   }
 }
 

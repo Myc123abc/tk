@@ -16,13 +16,11 @@ import :text;
 import :text_layout;
 import :widget;
 import tk.base;
-import tk.error_handling;
 import tk.flag;
 import tk.hash;
 import tk.rect;
 import tk.renderer;
 import tk.string_id;
-import tk.ui.config;
 import tk.ui.context;
 import tk.ui.input_system;
 
@@ -71,37 +69,14 @@ namespace tk::ui {
 
 auto button(size_t id, float x, float y, float width, float height, bool blocks_window_move = true) noexcept -> ButtonState
 {
-  ui::g_ctx.check_draw();
-  err_if(ui::g_ctx.has_custom_transform(), "buttons cannot be used inside transform_beg()/transform_end()");
   assert(std::isfinite(x) && std::isfinite(y) && std::isfinite(width) && std::isfinite(height) && width > 0 && height > 0);
 
-  // what is a button
-  // button is a rectangle with width and height in specific position
-  auto left_top     = float2{ x, y };
-  auto right_bottom = float2{ x + width, y + height };
-  auto widget_rect  = Rect{ left_top, right_bottom };
-  ui::g_ctx.register_item(widget_rect);
-
-  if (ui::g_ctx.is_use_title_bar_now() && !ui::g_ctx.draw_title_bar)
-  {
-    left_top.y     += Title_Bar_Height;
-    right_bottom.y += Title_Bar_Height;
-  }
-
-  auto scale = ui::g_ctx.window()->scale();
-  left_top     *= scale;
-  right_bottom *= scale;
-  auto rect = ui::g_ctx.transform_widget_rect({ left_top, right_bottom });
-  left_top     = rect.left_top();
-  right_bottom = rect.right_bottom();
+  auto const rect         = ui::g_ctx.register_widget({ x, y, x + width, y + height }, blocks_window_move);
+  auto const left_top     = rect.left_top();
+  auto const right_bottom = rect.right_bottom();
 
   auto is_last_mouse_down_id = ui::g_ctx.is_last_mouse_down_id(id);
-  if (rect.empty())
-  {
-    if (!is_last_mouse_down_id) return {};
-  }
-  else if (blocks_window_move)
-    ui::g_ctx.add_move_invalid_area(widget_rect);
+  if (rect.empty() && !is_last_mouse_down_id) return {};
 
   auto mouse_left_button_state = get_key(Key::Mouse_Left_Button);
 

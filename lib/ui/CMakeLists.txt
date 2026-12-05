@@ -84,7 +84,8 @@ target_include_directories(tk-ui
 target_link_libraries(tk-ui
   PRIVATE
     d3d12 dxgi dcomp dxguid dxcompiler shcore
-    windowsapp dwmapi d3d11 d2d1
+    windowsapp dwmapi d3d11 d2d1 imm32
+    icuin icuuc
     DirectX-Headers
     harfbuzz
     Clipper2
