@@ -122,10 +122,34 @@ auto text(StringID name, StringLiteral text, float2 pos, float size, Color color
  */
 auto text(StringLiteral text, float size, TextConfig const& cfg = {}) noexcept -> TextResult;
 
-// Edit a single-line UTF-8 string. Keep the same string object across frames.
-// Position is the field's top left. TextConfig supplies font and styling.
-// Enter and Escape release focus. Returns true when the value changes.
-auto text_input(float2 pos, float2 extent, float size, Color color, std::string& value, TextConfig const& cfg = {}) noexcept -> bool;
+struct TextInputResult
+{
+  bool is_actived{}; // The field has keyboard focus.
+  bool is_hovered{};
+  bool changed{};
+  // Visible bounds in the same UI coordinates as the input position.
+  std::optional<Rect> caret;
+  std::optional<Rect> selection;
+
+  // Preserve the value-changed check for existing callers.
+  operator bool() const noexcept { return changed; }
+};
+
+/**
+ * Edit and draw single-line UTF-8 text. Enter and Escape release keyboard focus.
+ * Callers can draw a background before calling and use the result to style the
+ * border, caret, and selection.
+ * @param pos Top-left position of the input field in UI coordinates.
+ * @param extent Width and height of the input field. Both must be positive.
+ * @param size Font size in UI units. Must be positive.
+ * @param color Text color.
+ * @param value Editable UTF-8 string. Keep the same string object across frames.
+ * @param cfg Font, shaping, and outline settings. Text input uses horizontal,
+ * single-line layout and positions text relative to the field's top left.
+ * @return Focus, hover, and value-change status, plus optional visible caret and
+ * selection bounds in UI coordinates. Conversion to bool reports a value change.
+ */
+auto text_input(float2 pos, float2 extent, float size, Color color, std::string& value, TextConfig const& cfg = {}) noexcept -> TextInputResult;
 
 /**
  * Get bounding rectangle of the text in specific size.

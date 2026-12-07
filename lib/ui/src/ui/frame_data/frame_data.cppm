@@ -241,6 +241,7 @@ public:
         float                       outline_width{};
         bool                        pos_as_baseline{};
         std::optional<TextFallback> fallback;
+        std::optional<Rect>         clip_rect;
       } add_text;
 
       struct
@@ -328,7 +329,7 @@ public:
   void add_image(ImageHandle handle, float2 left_top, float2 right_bottom, uint8 alpha, std::span<float2> uvs) noexcept;
   void add_image(ImageHandle handle, float2 p0, float2 p1, float2 p2, float2 p3, uint8 alpha, std::span<float2> uvs) noexcept;
   void add_image_rounded(ImageHandle handle, float2 left_top, float2 right_bottom, uint8 alpha, std::span<float2> uvs, float rounding, Flag<CornerFlag> flags) noexcept;
-  void add_text(TextParseResultHandle handle, float2 pos, float scale, Color inner_color, Color outer_color, float outline_width, bool pos_as_baseline = false, std::optional<TextFallback> fallback = {}) noexcept;
+  void add_text(TextParseResultHandle handle, float2 pos, float scale, Color inner_color, Color outer_color, float outline_width, bool pos_as_baseline = false, std::optional<TextFallback> fallback = {}, std::optional<Rect> clip_rect = {}) noexcept;
 
   void clear_text_fallback(size_t id) noexcept { _text_fallbacks.erase(id); }
 
@@ -388,7 +389,7 @@ private:
   void _add_cubic_bezier(float2 p0, float2 p1, float2 p2, float2 p3, Color color, float thickness) noexcept;
   void _add_image(ImageHandle handle, float2 p0, float2 p1, float2 p2, float2 p3, uint8 alpha, float2 uv0, float2 uv1, float2 uv2, float2 uv3) noexcept;
   void _add_image_rounded(ImageHandle handle, float2 left_top, float2 right_bottom, uint8 alpha, float2 uv0, float2 uv1, float2 uv2, float2 uv3, float rounding, Flag<CornerFlag> flags) noexcept;
-  void _add_text(TextParseResultHandle handle, float2 pos, float scale, Color inner_color, Color outer_color, float outline_width) noexcept;
+  void _add_text(TextParseResultHandle handle, float2 pos, float scale, Color inner_color, Color outer_color, float outline_width, std::optional<Rect> clip_rect) noexcept;
 
   void _path_begin(float2 p0) noexcept;
   void _add_path_line_to(float2 p) noexcept { if (_points.back() != p) _points.emplace_back(p); }

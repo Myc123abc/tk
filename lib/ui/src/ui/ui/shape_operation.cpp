@@ -18,7 +18,7 @@ void transform_beg(Matrix const& transform) noexcept
   g_ctx.check_draw();
   g_ctx.custom_transform_beg();
   auto adjusted = transform;
-  detail::adjust_transform(adjusted);
+  util::adjust_transform(adjusted);
   g_ctx.frame_data()->transform_beg(adjusted);
 }
 
@@ -49,7 +49,7 @@ void discard_end() noexcept
 void scissor_area_begin(float2 pos, float2 extent) noexcept
 {
   g_ctx.check_draw();
-  g_ctx.scissor_area_begin(detail::get_rect(pos, extent));
+  g_ctx.scissor_area_begin(util::to_render_rect(pos, extent));
 }
 
 void scissor_area_end() noexcept
@@ -61,7 +61,7 @@ void scissor_area_end() noexcept
 void viewport_begin(StringID name, float2 pos, float2 extent) noexcept
 {
   g_ctx.check_draw();
-  g_ctx.viewport_begin(name, detail::get_rect(pos, extent));
+  g_ctx.viewport_begin(name, util::to_render_rect(pos, extent));
 }
 
 void viewport_end() noexcept

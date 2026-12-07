@@ -23,8 +23,8 @@ auto image(std::string_view path, float2 left_top, float2 right_bottom, uint8 al
 {
   if (!alpha || left_top.x == right_bottom.x || left_top.y == right_bottom.y) return {};
   g_ctx.register_item({ left_top, right_bottom });
-  detail::adjust_pos(left_top, right_bottom);
-  if (cfg && cfg->rounding_cfg) detail::adjust_scale(cfg->rounding_cfg->radius);
+  util::adjust_pos(left_top, right_bottom);
+  if (cfg && cfg->rounding_cfg) util::adjust_scale(cfg->rounding_cfg->radius);
   return g_ctx.image(path, left_top, right_bottom, alpha, cfg);
 }
 

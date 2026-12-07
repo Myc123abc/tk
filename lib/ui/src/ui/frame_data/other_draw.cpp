@@ -9,6 +9,7 @@ module tk.renderer;
 
 import :frame_data;
 import tk.flag;
+import tk.renderer.shader_type;
 import tk.ui;
 import tk.ui.context;
 import tk.ui.frame_data.util;
@@ -16,6 +17,38 @@ import tk.ui.text.engine;
 import tk.ui.text.handle;
 
 namespace tk::ui {
+
+namespace {
+
+// Crop a horizontal glyph while preserving its atlas sampling.
+auto clip_glyph_quad(renderer::Vertex* quad, Rect clip_rect) noexcept -> bool
+{
+  auto const bounds  = Rect{ quad[0].pos, quad[2].pos };
+  auto const clipped = intersect(bounds, clip_rect);
+  if (clipped.empty())   return false;
+  if (clipped == bounds) return true;
+
+  auto const uv_min = quad[0].uv;
+  auto const uv_max = quad[2].uv;
+  auto const width  = bounds.right - bounds.left;
+  auto const height = bounds.bottom - bounds.top;
+  auto const u0     = std::lerp(uv_min.x, uv_max.x, (clipped.left   - bounds.left) / width);
+  auto const u1     = std::lerp(uv_min.x, uv_max.x, (clipped.right  - bounds.left) / width);
+  auto const v0     = std::lerp(uv_min.y, uv_max.y, (clipped.top    - bounds.top)  / height);
+  auto const v1     = std::lerp(uv_min.y, uv_max.y, (clipped.bottom - bounds.top)  / height);
+
+  quad[0].pos = clipped.left_top();
+  quad[1].pos = { clipped.right, clipped.top };
+  quad[2].pos = clipped.right_bottom();
+  quad[3].pos = { clipped.left, clipped.bottom };
+  quad[0].uv = { u0, v0 };
+  quad[1].uv = { u1, v0 };
+  quad[2].uv = { u1, v1 };
+  quad[3].uv = { u0, v1 };
+  return true;
+}
+
+}
 
 void FrameData::add_scissor_rect(Rect rect) noexcept
 {
@@ -272,15 +305,16 @@ void FrameData::_add_image_rounded(ImageHandle handle, float2 left_top, float2 r
   _sampled_images.emplace(handle);
 }
 
-void FrameData::add_text(TextParseResultHandle handle, float2 pos, float scale, Color inner_color, Color outer_color, float outline_width, bool pos_as_baseline, std::optional<TextFallback> fallback) noexcept
+void FrameData::add_text(TextParseResultHandle handle, float2 pos, float scale, Color inner_color, Color outer_color, float outline_width, bool pos_as_baseline, std::optional<TextFallback> fallback, std::optional<Rect> clip_rect) noexcept
 {
   auto& cmd = _draw_cmds.emplace_back(DrawCmd::Type::add_text);
-  cmd.data.add_text = { handle, pos, scale, inner_color, outer_color, outline_width, pos_as_baseline, fallback };
+  cmd.data.add_text = { handle, pos, scale, inner_color, outer_color, outline_width, pos_as_baseline, fallback, clip_rect };
 }
 
-void FrameData::_add_text(TextParseResultHandle handle, float2 pos, float scale, Color inner_color, Color outer_color, float outline_width) noexcept
+void FrameData::_add_text(TextParseResultHandle handle, float2 pos, float scale, Color inner_color, Color outer_color, float outline_width, std::optional<Rect> clip_rect) noexcept
 {
   auto const& result = g_text_engine.get_parse_result(handle);
+  assert(!clip_rect || result.direction == TextDirection::horizontal);
   // Color glyph ink can start outside the font-metric origin.
   pos += result.layout_offset * scale;
 
@@ -288,20 +322,24 @@ void FrameData::_add_text(TextParseResultHandle handle, float2 pos, float scale,
   if (count == 0) return;
 
   auto [vertices, indices] = expand_beg(4 * count, 6 * count);
-  auto vtx_offset = 0, idx_offset = 0;
+  auto vtx_offset = 0u, idx_offset = 0u;
   auto ascender   = result.direction == TextDirection::vertical ? 0 : result.ascender;
   for (auto i = 0uz; i < count; ++i)
   {
     auto const& info = g_text_engine.get_glyph_info(result.glyph_info_keys[i]);
 
     auto const atlas = g_text_engine.glyph_atlas(info.glyph_atlas_index);
-    _sampled_images.emplace(atlas);
     auto const descriptor = renderer::g_img_mgr[atlas].srv();
     assert(descriptor.is_valid());
 
     auto const sideways = TextEngine::is_sideways(result.orientations[i]);
-    info.set_vertices(vertices + vtx_offset, pos + result.offsets[i] * scale,
+    auto* quad = vertices + vtx_offset;
+    info.set_vertices(quad, pos + result.offsets[i] * scale,
       scale, ascender, sideways, descriptor.index(), inner_color, outer_color, outline_width);
+    pos += result.advances[i] * scale;
+    if (clip_rect && !clip_glyph_quad(quad, *clip_rect))
+      continue;
+    _sampled_images.emplace(atlas);
 
     auto vtx_beg = _vertex_beg + vtx_offset;
     indices[idx_offset + 0] = static_cast<uint16>(vtx_beg + 0);
@@ -313,7 +351,13 @@ void FrameData::_add_text(TextParseResultHandle handle, float2 pos, float scale,
 
     vtx_offset += 4;
     idx_offset += 6;
-    pos        += result.advances[i] * scale;
+  }
+  if (vtx_offset != _tmp_vertices_size)
+  {
+    _vertices.resize(_vertex_beg + vtx_offset);
+    _indices.resize(_index_beg + idx_offset);
+    _tmp_vertices_size = vtx_offset;
+    _tmp_indices_size  = idx_offset;
   }
   expand_end();
 }

@@ -18,8 +18,6 @@ module;
 
 module tk.ui;
 
-import :geometry;
-import :shape_operation;
 import :text;
 import :ui.util;
 import tk.base;
@@ -423,17 +421,18 @@ auto ime_client_point(HWND window, float2 pos) noexcept -> int2
 
 }
 
-auto text_input(float2 pos, float2 extent, float size, Color color, std::string& value, TextConfig const& cfg) noexcept -> bool
+auto text_input(float2 pos, float2 extent, float size, Color color, std::string& value, TextConfig const& cfg) noexcept -> TextInputResult
 {
   err_if(extent.x <= 0 || extent.y <= 0 || size <= 0, "invalid extent or size of text_input()");
 
   auto& input = g_input_sys;
 
   // get base information
-  auto const hit    = g_ctx.register_widget({ pos, pos + extent });
-  auto const window = g_ctx.window();
-  auto const handle = window->handle();
-  auto const id     = g_ctx.get_id(StringID{ reinterpret_cast<uint64>(&value) });
+  auto const hit     = g_ctx.register_widget({ pos, pos + extent });
+  auto const window  = g_ctx.window();
+  auto const handle  = window->handle();
+  auto const id      = g_ctx.get_id(StringID{ reinterpret_cast<uint64>(&value) });
+  auto const hovered = g_ctx.can_hover_current_window() && !hit.empty() && hit.contains(g_ctx.cursor_pos_on_window());
 
   if (handle && !hit.empty()) window->add_text_cursor_area(hit);
 
@@ -481,7 +480,6 @@ auto text_input(float2 pos, float2 extent, float size, Color color, std::string&
 
   if (focused)
   {
-    // TODO: ui related thing can be move out, for user to custom ui
     input.text_focus_seen = true;
 
     // update to current string content
@@ -545,35 +543,37 @@ auto text_input(float2 pos, float2 extent, float size, Color color, std::string&
     }
   }
 
-  // TODO: only draw text, the border and other things should be out here which can as user self define ui style.
-  rectangle(pos, pos + extent, 0xffffffff);
-  rectangle(pos, pos + extent, focused ? 0x2563ebff : 0x94a3b8ff, 1.f);
-  scissor_area_begin({ left, pos.y }, { width, extent.y });
   auto const text_x = left - scroll;
-  if (focused && caret_x != anchor_x)
-    rectangle({ text_x + std::min(caret_x, anchor_x), top }, { text_x + std::max(caret_x, anchor_x), bottom }, 0xbfdbfeff);
   if (value.empty())
     g_ctx.frame_data()->clear_text_fallback(id);
   else if (color.a)
   {
     auto text_pos = float2{ text_x, top };
-    detail::adjust_pos(text_pos);
-    auto const dpi = window->scale();
-    auto const scale = size / FT_Pixel_Size;
-    auto const literal = StringLiteral{ value };
-    auto const tracking = format.tracking / scale;
-    auto const text_id = get_text_id(literal, format.family, format.style, format.direction, tracking, 0, format.language);
-    auto const handle = g_text_engine.parse(literal, format.family, format.style, format.direction, format.tracking / scale, 0, format.language);
-    g_ctx.frame_data()->add_text(handle, text_pos, scale * dpi, color, format.outer_color, format.outline_width * dpi, false, FrameData::TextFallback{ id, text_id, scroll * dpi });
+    util::adjust_pos(text_pos);
+    auto const dpi       = window->scale();
+    auto const scale     = size / FT_Pixel_Size;
+    auto const literal   = StringLiteral{ value };
+    auto const tracking  = format.tracking / scale;
+    auto const text_id   = get_text_id(literal, format.family, format.style, format.direction, tracking, 0, format.language);
+    auto const handle    = g_text_engine.parse(literal, format.family, format.style, format.direction, format.tracking / scale, 0, format.language);
+    auto const clip_rect = util::to_render_rect({ left, pos.y }, { width, extent.y });
+    g_ctx.frame_data()->add_text(handle, text_pos, scale * dpi, color, format.outer_color, format.outline_width * dpi,
+      false, FrameData::TextFallback{ id, text_id, scroll * dpi }, clip_rect);
   }
+
+  auto result = TextInputResult{ .is_actived = focused, .is_hovered = hovered, .changed = changed };
   if (focused)
   {
-    auto const x = text_x + caret_x;
-    rectangle({ x, top }, { x + 1.f, bottom }, color);
+    auto const x         = text_x + caret_x;
+    auto const clip      = Rect{ left, top, left + width, bottom };
+    auto const caret     = intersect(clip, { x, top, x + 1.f, bottom });
+    auto const anchor    = text_x + anchor_x;
+    auto const selection = intersect(clip, { std::min(x, anchor), top, std::max(x, anchor), bottom });
+    if (!caret.empty())     result.caret     = caret;
+    if (!selection.empty()) result.selection = selection;
     input.update_ime_position(ime_client_point(handle, { x, top }), ime_client_point(handle, { x, bottom }));
   }
-  scissor_area_end();
-  return changed;
+  return result;
 }
 
 // TODO: and future, the input text also can support different text field use different font style.

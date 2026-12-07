@@ -3,7 +3,7 @@ module tk.ui:ui.util;
 import :transform;
 import tk.ui.context;
 
-namespace tk::ui::detail {
+namespace tk::ui::util {
 
 template <typename... Args>
 void adjust_pos(Args&... args) noexcept
@@ -32,7 +32,7 @@ void adjust_transform(Matrix& transform) noexcept
   transform = from_window * transform * to_window;
 }
 
-auto get_rect(float2 pos, float2 extent) noexcept -> Rect
+auto to_render_rect(float2 pos, float2 extent) noexcept -> Rect
 {
   auto left_top     = pos;
   auto right_bottom = pos + extent;

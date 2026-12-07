@@ -80,7 +80,13 @@ void TestWindow1::draw() noexcept
 
   // text input
   static auto text = std::string{};
-  ui::text_input(pen, { 360, 34 }, 17, 0x172033ff, text);
+  auto const extent = float2{ 360, 34 };
+  auto const res    = ui::text_input(pen, extent, 17, 0x172033ff, text);
+  if (res.selection)
+    ui::rectangle(res.selection->left_top(), res.selection->right_bottom(), 0x60a5fa50);
+  if (res.caret)
+    ui::rectangle(res.caret->left_top(), res.caret->right_bottom(), 0x172033ff);
+  ui::rectangle(pen, pen + extent, res.is_actived ? 0x0000ffff : 0x000000ff, 1, 0.25f);
 }
 
 void TestWindow1::close_confirm_window() noexcept

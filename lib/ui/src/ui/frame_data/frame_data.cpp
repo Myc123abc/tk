@@ -483,7 +483,7 @@ void FrameData::build_render_cmd(DrawCmd const& cmd, uint& idx) noexcept
     auto const glyph_padding = (result.direction == TextDirection::vertical ? extent.x : extent.y) + 2.f;
     if (should_cull(bounds, glyph_padding))
       break;
-    _add_text(handle, pos, scale, draw.inner_color, draw.outer_color, draw.outline_width);
+    _add_text(handle, pos, scale, draw.inner_color, draw.outer_color, draw.outline_width, draw.clip_rect);
     break;
   }
 
