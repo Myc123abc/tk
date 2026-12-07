@@ -78,7 +78,6 @@ public:
   void clear_pending_copy_glyphs() noexcept;
   void postprocess() noexcept;
 
-  auto glyph_ready(GlyphKey const& key) const noexcept { return _glyph_store.contains(key); }
   auto const& get_glyph_info(GlyphKey const& key) const noexcept { return _glyph_store.info(key); }
   auto glyph_atlas(uint index) const noexcept { return _glyph_store.atlas(index); }
 

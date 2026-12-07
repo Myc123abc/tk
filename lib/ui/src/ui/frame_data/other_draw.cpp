@@ -1,6 +1,5 @@
 module;
 
-#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <optional>
@@ -285,25 +284,15 @@ void FrameData::_add_text(TextParseResultHandle handle, float2 pos, float scale,
   // Color glyph ink can start outside the font-metric origin.
   pos += result.layout_offset * scale;
 
-  auto const all_ready = result.generate_complete();
-  auto ready = [&](auto const& key) { return all_ready || g_text_engine.glyph_ready(key); };
-  auto const count = all_ready ? result.glyph_info_keys.size() :
-    static_cast<size_t>(std::ranges::count_if(result.glyph_info_keys, ready));
+  auto const count = result.glyph_info_keys.size();
   if (count == 0) return;
 
   auto [vertices, indices] = expand_beg(4 * count, 6 * count);
   auto vtx_offset = 0, idx_offset = 0;
   auto ascender   = result.direction == TextDirection::vertical ? 0 : result.ascender;
-  for (auto i = 0u; i < result.glyph_info_keys.size(); ++i)
+  for (auto i = 0uz; i < count; ++i)
   {
-    auto const& key = result.glyph_info_keys[i];
-    if (!ready(key))
-    {
-      // Preserve the shaped position of the following glyphs.
-      pos += result.advances[i] * scale;
-      continue;
-    }
-    auto const& info = g_text_engine.get_glyph_info(key);
+    auto const& info = g_text_engine.get_glyph_info(result.glyph_info_keys[i]);
 
     auto const atlas = g_text_engine.glyph_atlas(info.glyph_atlas_index);
     _sampled_images.emplace(atlas);

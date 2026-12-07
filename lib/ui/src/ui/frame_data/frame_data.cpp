@@ -468,8 +468,7 @@ void FrameData::build_render_cmd(DrawCmd const& cmd, uint& idx) noexcept
     }
 
     auto const& result = g_text_engine.get_parse_result(handle);
-    // Vertical columns depend on glyph ink metrics for their final alignment.
-    if (result.direction == TextDirection::vertical && !result.generate_complete())
+    if (!result.generate_complete())
       break;
     if (draw.pos_as_baseline)
       (result.direction == TextDirection::horizontal ? pos.y : pos.x) -= result.ascender * scale;

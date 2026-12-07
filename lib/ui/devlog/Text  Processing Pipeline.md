@@ -57,8 +57,7 @@ The public text API returns scaled extent and ascender values for the requested
 layout. These values can be provisional while glyphs are pending. The
 bounding-rectangle API returns no rectangle while its result is pending.
 
-Horizontal draw commands emit available glyphs and use the shaped advances to
-reserve space for pending glyphs. Vertical text waits for its final ink-based
-layout before drawing. The named text overload and text inputs can temporarily
-draw the last ready layout for the same UI ID. The cache is scoped to the window
-and empty text clears its entry.
+Horizontal and vertical draw commands wait for all glyphs in the layout to be
+ready. Vertical text also requires its final ink-based layout. The named text
+overload and text inputs can temporarily draw the last ready layout for the
+same UI ID. The cache is scoped to the window and empty text clears its entry.
