@@ -4,6 +4,7 @@ module;
 #include <string_view>
 #include <cstddef>
 #include <expected>
+#include <functional>
 #include <memory>
 #include <span>
 #include <vector>
@@ -33,6 +34,27 @@ struct TextStyleRange
   std::size_t begin{};
   std::size_t end{};
   FontStyle   style{};
+  auto operator==(TextStyleRange const&) const noexcept -> bool = default;
+};
+
+class TextStyleRanges
+{
+public:
+  TextStyleRanges() noexcept = default;
+  // Take ownership of sorted, nonempty, nonoverlapping ranges.
+  explicit TextStyleRanges(std::vector<TextStyleRange>&& ranges) noexcept;
+
+  // Edit a half-open UTF-8 byte range. The caller supplies grapheme boundaries.
+  void set(uint2 range, FontStyle style) noexcept;
+  void clear(uint2 range) noexcept;
+  auto ranges() const noexcept -> std::span<TextStyleRange const> { return _ranges; }
+
+  auto operator==(TextStyleRanges const&) const noexcept -> bool = default;
+
+private:
+  void replace(uint2 range, std::optional<FontStyle> style) noexcept;
+
+  std::vector<TextStyleRange> _ranges;
 };
 
 enum class TextDirection
@@ -144,6 +166,8 @@ struct TextInputResult
   // Visible bounds in the same UI coordinates as the input position.
   std::optional<Rect> caret;
   std::optional<Rect> selection;
+  // UTF-8 byte range for the last active field's selection. x is inclusive, y exclusive.
+  std::optional<uint2> selection_bytes;
 
   // Preserve the value-changed check for existing callers.
   operator bool() const noexcept { return changed; }
@@ -160,10 +184,16 @@ struct TextInputResult
  * @param value Editable UTF-8 string. Keep the same string object across frames.
  * @param cfg Font, shaping, and outline settings. Text input uses horizontal,
  * single-line layout and positions text relative to the field's top left.
- * @return Focus, hover, and value-change status, plus optional visible caret and
- * selection bounds in UI coordinates. Conversion to bool reports a value change.
+ * @param styles Optional editable style ranges on grapheme boundaries.
+ * Inserted text inherits the style immediately
+ * before the edit, or cfg.style at the start. Replacing the ranges on the last
+ * active field without changing its text creates an undo step.
+ * @return Focus, hover, and change status, plus optional visible caret and
+ * selection bounds in UI coordinates. Conversion to bool reports whether the
+ * value or style ranges changed.
  */
-auto text_input(float2 pos, float2 extent, float size, Color color, std::string& value, TextConfig const& cfg = {}) noexcept -> TextInputResult;
+auto text_input(float2 pos, float2 extent, float size, Color color, std::string& value, TextConfig const& cfg = {},
+  std::optional<std::reference_wrapper<TextStyleRanges>> styles = {}) noexcept -> TextInputResult;
 
 /**
  * Get bounding rectangle of the text in specific size.

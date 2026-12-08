@@ -1,10 +1,12 @@
 module;
 
+#include <algorithm>
 #include <expected>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 module tk.ui;
@@ -22,6 +24,52 @@ import tk.error_handling;
 import tk.unicode;
 
 namespace tk::ui {
+
+TextStyleRanges::TextStyleRanges(std::vector<TextStyleRange>&& ranges) noexcept : _ranges(std::move(ranges))
+{
+  auto previous_end = size_t{};
+  for (auto const& range : _ranges)
+  {
+    err_if(range.begin < previous_end || range.begin >= range.end,
+      "text style ranges must be sorted, nonempty and nonoverlapping");
+    previous_end = range.end;
+  }
+}
+
+void TextStyleRanges::set(uint2 range, FontStyle style) noexcept
+{
+  replace(range, style);
+}
+
+void TextStyleRanges::clear(uint2 range) noexcept
+{
+  replace(range, {});
+}
+
+void TextStyleRanges::replace(uint2 range, std::optional<FontStyle> style) noexcept
+{
+  auto const begin = static_cast<size_t>(range.x);
+  auto const end   = static_cast<size_t>(range.y);
+  err_if(begin > end, "text style range begins after its end");
+  if (begin == end) return;
+
+  auto updated = std::vector<TextStyleRange>{};
+  updated.reserve(_ranges.size() + 2);
+  auto append = [&](size_t begin, size_t end, FontStyle style)
+  {
+    if (begin >= end) return;
+    if (!updated.empty() && updated.back().end == begin && updated.back().style == style)
+      updated.back().end = end;
+    else
+      updated.push_back({ begin, end, style });
+  };
+  for (auto const& old : _ranges)
+    append(old.begin, std::min(old.end, begin), old.style);
+  if (style) append(begin, end, *style);
+  for (auto const& old : _ranges)
+    append(std::max(old.begin, end), old.end, old.style);
+  _ranges = std::move(updated);
+}
 
 struct GlyphUploadBatch::State
 {

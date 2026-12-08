@@ -8,7 +8,9 @@ module;
 #include <cmath>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -44,9 +46,10 @@ struct EditState
   // Group consecutive typing into one undo step and cap history by memory usage.
   struct Snapshot
   {
-    std::string value;
-    uint        caret{};
-    uint        anchor{};
+    std::string     value;
+    uint            caret{};
+    uint            anchor{};
+    TextStyleRanges styles;
   };
 
   Snapshot             current;
@@ -72,6 +75,8 @@ struct EditState
     current.value.replace(first, last - first, replacement);
     invalidate_offsets();
     current.caret = current.anchor = first + static_cast<uint>(replacement.size());
+    if (!current.styles.ranges().empty())
+      replace_styles(first, last, current.caret);
   }
 
   void restore(bool forward)
@@ -84,9 +89,47 @@ struct EditState
     invalidate_offsets();
   }
 
+  void set_styles(TextStyleRanges const& styles)
+  {
+    save(undo);
+    redo.clear();
+    current.styles = styles;
+  }
+
 private:
   std::vector<uint> _grapheme_offsets;
   std::vector<uint> _word_offsets;
+
+  void replace_styles(uint first, uint last, uint inserted_end)
+  {
+    auto        styles  = std::vector<TextStyleRange>{};
+    auto const& offsets = grapheme_offsets();
+    auto append = [&](size_t begin, size_t end, FontStyle style)
+    {
+      if (begin >= end) return;
+      // If an edit joins graphemes, the style at the new cluster's first byte wins.
+      begin = *std::lower_bound(offsets.begin(), offsets.end(), begin);
+      end   = *std::lower_bound(offsets.begin(), offsets.end(), end);
+      if (begin == end) return;
+      if (!styles.empty() && styles.back().end == begin && styles.back().style == style)
+        styles.back().end = end;
+      else
+        styles.push_back({ begin, end, style });
+    };
+    auto inherited = std::optional<FontStyle>{};
+    for (auto const& range : current.styles.ranges())
+    {
+      if (range.begin >= first) break;
+      append(range.begin, std::min<size_t>(range.end, first), range.style);
+      if (range.end >= first) inherited = range.style;
+    }
+    if (inherited) append(first, inserted_end, *inherited);
+    for (auto const& range : current.styles.ranges())
+      if (range.end > last)
+        append(inserted_end + (std::max<size_t>(range.begin, last) - last),
+          inserted_end + (range.end - last), range.style);
+    current.styles = TextStyleRanges{ std::move(styles) };
+  }
 
   void invalidate_offsets() noexcept
   {
@@ -303,7 +346,7 @@ auto paste_text(HWND window) -> std::string
 
 void edit(EditState& state, InputSystem::TextEvent event, HWND window)
 {
-  auto& [value, caret, anchor] = state.current;
+  auto& [value, caret, anchor, _] = state.current;
   auto const& offsets = state.grapheme_offsets();
   auto const  at      = std::lower_bound(offsets.begin(), offsets.end(), caret);
   caret  = *at;
@@ -377,14 +420,14 @@ void edit(EditState& state, InputSystem::TextEvent event, HWND window)
   }
 }
 
-auto caret_positions(std::string const& value, std::vector<uint> const& offsets, float size, TextConfig const& cfg) noexcept
+auto caret_positions(std::string const& value, std::vector<uint> const& offsets, float size, TextConfig const& cfg, std::span<TextStyleRange const> styles) noexcept
 {
   auto positions = std::vector<float>(offsets.size());
 
   if (value.empty()) return positions;
 
   auto const  scale  = size / FT_Pixel_Size;
-  auto const  handle = g_text_engine.parse(value, cfg.family, cfg.style, cfg.direction, cfg.tracking / scale, 0, cfg.language);
+  auto const  handle = g_text_engine.parse(value, cfg.family, cfg.style, cfg.direction, cfg.tracking / scale, 0, cfg.language, styles);
   auto const& result = g_text_engine.get_parse_result(handle);
   auto        pen    = result.layout_offset.x * scale;
 
@@ -421,7 +464,8 @@ auto ime_client_point(HWND window, float2 pos) noexcept -> int2
 
 }
 
-auto text_input(float2 pos, float2 extent, float size, Color color, std::string& value, TextConfig const& cfg) noexcept -> TextInputResult
+auto text_input(float2 pos, float2 extent, float size, Color color, std::string& value, TextConfig const& cfg,
+  std::optional<std::reference_wrapper<TextStyleRanges>> style_ranges) noexcept -> TextInputResult
 {
   err_if(extent.x <= 0 || extent.y <= 0 || size <= 0, "invalid extent or size of text_input()");
 
@@ -451,14 +495,27 @@ auto text_input(float2 pos, float2 extent, float size, Color color, std::string&
   }
 
   // focuse on current text input
-  static auto state = EditState{};
-  auto const activated = clicked && !focused;
-  if (activated)
+  static auto state        = EditState{};
+  static auto state_window = HWND{};
+  static auto state_id     = size_t{};
+
+  auto styles = style_ranges ? style_ranges->get().ranges() : std::span<TextStyleRange const>{};
+
+  auto const same_value          = state_window == handle && state_id == id && state.current.value == value;
+  auto const styles_changed      = style_ranges && same_value && state.current.styles != style_ranges->get();
+  auto const activated           = clicked && !focused;
+  auto const restoring_selection = styles_changed && !focused && !input.text_focus_window && state.current.caret != state.current.anchor && GetFocus() == handle;
+  if (styles_changed)
+    state.set_styles(style_ranges->get());
+  if (activated || restoring_selection)
   {
     input.blur_text_input();
     input.text_focus_window = handle;
     input.text_focus_id     = id;
-    state                   = {};
+    if (activated && !styles_changed) state = {};
+    state.dragging          = false;
+    state_window            = handle;
+    state_id                = id;
     focused                 = true;
   }
 
@@ -470,7 +527,7 @@ auto text_input(float2 pos, float2 extent, float size, Color color, std::string&
   auto       scroll   = 0.f;
   auto       caret_x  = 0.f;
   auto       anchor_x = 0.f;
-  auto       changed  = false;
+  auto       changed  = styles_changed;
   auto       format   = cfg;
 
   // use same text config for text input
@@ -483,13 +540,14 @@ auto text_input(float2 pos, float2 extent, float size, Color color, std::string&
     input.text_focus_seen = true;
 
     // update to current string content
-    if (state.current.value != value)
+    if (state.current.value != value || !std::ranges::equal(state.current.styles.ranges(), styles))
     {
       state               = {};
       // TODO: is this worse if string too big?
       // let make text_input can multiple lines text input
       // impl a text edit feature, this will have huge content for a file content to edit
       state.current.value = value;
+      if (style_ranges) state.current.styles = style_ranges->get();
       state.current.caret = state.current.anchor = static_cast<uint>(value.size());
     }
 
@@ -499,7 +557,7 @@ auto text_input(float2 pos, float2 extent, float size, Color color, std::string&
     if (clicked || (state.dragging && mouse.contains(KeyState::down)))
     {
       auto const& offsets = state.grapheme_offsets();
-      positions = caret_positions(value, offsets, size, format);
+      positions = caret_positions(value, offsets, size, format, styles);
       auto const  point     = g_ctx.client_to_widget(clicked ? click_pos : g_ctx.cursor_pos_on_window());
       auto const  x         = point.x - left + state.scroll;
       auto nearest = std::min_element(positions.begin(), positions.end(), [=](float a, float b)
@@ -512,7 +570,7 @@ auto text_input(float2 pos, float2 extent, float size, Color color, std::string&
     state.dragging = (clicked || state.dragging) && mouse.contains(KeyState::down);
 
     // process keyboard response
-    if (input.text_event_window == handle)
+    if (!restoring_selection && input.text_event_window == handle)
       for (auto i = activated ? input.text_click_event_offset : size_t{}; i < input.text_events.size(); ++i)
       {
         auto const event = input.text_events[i];
@@ -526,15 +584,24 @@ auto text_input(float2 pos, float2 extent, float size, Color color, std::string&
       }
 
     // replace text content if changed
-    changed = state.current.value != value;
-    if (changed) value = state.current.value;
+    if (state.current.value != value)
+    {
+      value   = state.current.value;
+      changed = true;
+    }
+    if (style_ranges && style_ranges->get() != state.current.styles)
+    {
+      style_ranges->get() = state.current.styles;
+      styles              = style_ranges->get().ranges();
+      changed             = true;
+    }
 
     // calculate draw position information
     if (focused)
     {
       auto const& offsets       = state.grapheme_offsets();
       auto const  visible_width = std::max(0.f, width - 1.f);
-      if (positions.empty() || changed) positions = caret_positions(value, offsets, size, format);
+      if (positions.empty() || changed) positions = caret_positions(value, offsets, size, format, styles);
       caret_x      = positions[std::lower_bound(offsets.begin(), offsets.end(), state.current.caret) - offsets.begin()];
       anchor_x     = positions[std::lower_bound(offsets.begin(), offsets.end(), state.current.anchor) - offsets.begin()];
       scroll       = std::clamp(state.scroll, std::max(0.f, caret_x - visible_width), std::max(0.f, caret_x));
@@ -554,14 +621,21 @@ auto text_input(float2 pos, float2 extent, float size, Color color, std::string&
     auto const scale     = size / FT_Pixel_Size;
     auto const literal   = StringLiteral{ value };
     auto const tracking  = format.tracking / scale;
-    auto const text_id   = get_text_id(literal, format.family, format.style, format.direction, tracking, 0, format.language);
-    auto const handle    = g_text_engine.parse(literal, format.family, format.style, format.direction, format.tracking / scale, 0, format.language);
+    auto const text_id   = get_text_id(literal, format.family, format.style, format.direction, tracking, 0, format.language, styles);
+    auto const handle    = g_text_engine.parse(literal, format.family, format.style, format.direction, tracking, 0, format.language, styles);
     auto const clip_rect = util::to_render_rect({ left, pos.y }, { width, extent.y });
     g_ctx.frame_data()->add_text(handle, text_pos, scale * dpi, color, format.outer_color, format.outline_width * dpi,
       false, FrameData::TextFallback{ id, text_id, scroll * dpi }, clip_rect);
   }
 
   auto result = TextInputResult{ .is_actived = focused, .is_hovered = hovered, .changed = changed };
+  if (state_window == handle && state_id == id && state.current.value == value && state.current.caret != state.current.anchor)
+  {
+    auto const& offsets = state.grapheme_offsets();
+    auto const  first   = *std::lower_bound(offsets.begin(), offsets.end(), std::min(state.current.caret, state.current.anchor));
+    auto const  last    = *std::lower_bound(offsets.begin(), offsets.end(), std::max(state.current.caret, state.current.anchor));
+    if (first != last) result.selection_bytes = uint2{ first, last };
+  }
   if (focused)
   {
     auto const x         = text_x + caret_x;
@@ -575,7 +649,5 @@ auto text_input(float2 pos, float2 extent, float size, Color color, std::string&
   }
   return result;
 }
-
-// TODO: Preserve text style ranges across edits and use them for drawing and caret placement.
 
 }

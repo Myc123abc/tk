@@ -21,6 +21,9 @@ export inline std::string_view startup_font_paths[]
   "assets/font/SourceCodePro-Regular.ttf",
 #ifdef _WIN32
   "C:\\Windows\\Fonts\\segoeui.ttf",
+  "C:\\Windows\\Fonts\\segoeuib.ttf",
+  "C:\\Windows\\Fonts\\segoeuii.ttf",
+  "C:\\Windows\\Fonts\\segoeuiz.ttf",
   "C:\\Windows\\Fonts\\seguisym.ttf",
   "C:\\Windows\\Fonts\\seguiemj.ttf",
 #endif

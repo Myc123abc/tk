@@ -1,11 +1,12 @@
 module;
 
-#include <array>
 #include <format>
+#include <optional>
 
 module tk.ui.test.window.test_window_1;
 
 import tk.base;
+import tk.string_id;
 import tk.ui;
 import tk.ui.test.window.font_select_window;
 import tk.ui.test.window.test_window_2;
@@ -79,13 +80,33 @@ void TestWindow1::draw() noexcept
 
   if (!is_confirm_window_closed) close_confirm_window();
 
-  auto const styles = std::array{ ui::TextStyleRange{ 9, 12, ui::FontStyle::bold } };
-  pen.y += ui::text("She said run.", pen, 24, 0x172033ff, {}, styles).extent.y + padding.y;
+  static auto text         = std::string{ "She said run home." };
+  static auto input_styles = []
+  {
+    auto styles = ui::TextStyleRanges{};
+    styles.set({ 9, 12 }, ui::FontStyle::bold);
+    return styles;
+  }();
+  static auto selection    = std::optional<uint2>{};
+  auto style_button = [&](StringID id, StringLiteral label, float x, ui::FontStyle style)
+  {
+    if (!ui::button_text(id, label, pen + float2{ x, 0 }, { 84, 28 }, 15, 0x172033ff, 0xe2e8f0ff, 0xcbd5e1ff, 0x94a3b8ff) || !selection)
+      return;
 
-  // text input
-  static auto text = std::string{};
+    if (style == ui::FontStyle::regular)
+      input_styles.clear(*selection);
+    else
+      input_styles.set(*selection, style);
+  };
+  style_button("format regular",     "Regular",     0,   ui::FontStyle::regular);
+  style_button("format bold",        "Bold",        89,  ui::FontStyle::bold);
+  style_button("format italic",      "Italic",      178, ui::FontStyle::italic);
+  style_button("format bold italic", "Bold Italic", 267, ui::FontStyle::italic_bold);
+  pen.y += 28 + padding.y;
+
   auto const extent = float2{ 360, 34 };
-  auto const res    = ui::text_input(pen, extent, 17, 0x172033ff, text);
+  auto const res    = ui::text_input(pen, extent, 17, 0x172033ff, text, {}, input_styles);
+  selection = res.selection_bytes;
   if (res.selection)
     ui::rectangle(res.selection->left_top(), res.selection->right_bottom(), 0x60a5fa50);
   if (res.caret)
