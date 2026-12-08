@@ -6,6 +6,7 @@ module;
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 export module tk.ui.text.engine;
@@ -26,9 +27,19 @@ import tk.ui.text.types;
 
 export namespace tk::ui {
 
-constexpr auto get_text_id(StringLiteral text, std::string_view family = {}, FontStyle style = {}, TextDirection direction = {}, float tracking = {}, float limit_len = {}, std::string_view language = {}) noexcept
+inline auto get_text_id(StringLiteral text, std::string_view family = {}, FontStyle style = {}, TextDirection direction = {}, float tracking = {}, float limit_len = {}, std::string_view language = {}, std::span<TextStyleRange const> styles = {}) noexcept
 {
-  return hash(text.id(), family, style, direction, tracking, limit_len, hash(language));
+  auto style_keys = std::vector<uint64>{};
+  style_keys.reserve(styles.size() * 3);
+  for (auto const& range : styles)
+  {
+    style_keys.push_back(range.begin);
+    style_keys.push_back(range.end);
+    style_keys.push_back(static_cast<uint64>(range.style));
+  }
+  auto const style_bytes = std::as_bytes(std::span{ style_keys });
+  auto const style_key   = style_bytes.empty() ? std::string_view{} : std::string_view{ reinterpret_cast<char const*>(style_bytes.data()), style_bytes.size() };
+  return hash(text.id(), family.size(), family, style, direction, tracking, limit_len, language.size(), language, style_key);
 }
 
 // Coordinates font resolution, shaping, layout, glyph availability, and parse
@@ -65,7 +76,7 @@ public:
   using ParseResultPool       = ObjectPool<ParseResult, 32, TextParseResultHandleTag>;
   using TextParseResultHandle = ui::TextParseResultHandle;
 
-  auto parse(StringLiteral text, std::string_view family, FontStyle style, TextDirection direction, float tracking, float limit_len, std::string_view language = {}) noexcept -> TextParseResultHandle;
+  auto parse(StringLiteral text, std::string_view family, FontStyle style, TextDirection direction, float tracking, float limit_len, std::string_view language = {}, std::span<TextStyleRange const> styles = {}) noexcept -> TextParseResultHandle;
 
   auto& get_parse_result(TextParseResultHandle handle) const noexcept { return _parse_result_pool[handle]; }
   auto find_parse_result(uint64 text_id) const noexcept -> std::optional<TextParseResultHandle>;
@@ -83,9 +94,9 @@ public:
 
 private:
   using ParseResultMap      = std::unordered_map<uint64, TextParseResultHandle>;
-  using MissingTextCacheIDs = std::vector<uint64>;
+  using MissingTextEntries  = std::vector<std::pair<uint64, TextParseResultHandle>>;
 
-  auto shape_glyphs(std::string_view text, FontStyleKey style, TextDirection direction, std::string_view language, auto&& consume) noexcept -> ResolvedText;
+  auto shape_glyphs(std::string_view text, FontStyleKey style, TextDirection direction, std::string_view language, std::span<TextStyleRange const> styles, auto&& consume) noexcept -> ResolvedText;
   void queue_pending_missing_glyphs() noexcept;
   void reload_missing_glyphs() noexcept;
   void remove_missing_glyphs(FontStyleKey key) noexcept;
@@ -93,7 +104,7 @@ private:
   FontRegistry                                                      _font_registry;
   TextShaper                                                        _shaper;
   GlyphStore                                                        _glyph_store;
-  FontStyleMap<MissingTextCacheIDs>                                 _cached_texts_with_missing_glyphs;
+  FontStyleMap<MissingTextEntries>                                  _cached_texts_with_missing_glyphs;
   ParseResultMap                                                    _cached_text_parse_results;
   ParseResultPool                                                   _parse_result_pool;
   std::vector<TextParseResultHandle>                                _discard_text_parse_result_handles;

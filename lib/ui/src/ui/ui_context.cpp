@@ -11,6 +11,7 @@ module;
 #include <functional>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
@@ -850,7 +851,7 @@ auto UIContext::image(std::string_view path, float2 left_top, float2 right_botto
   return std::unexpected(res.error());
 }
 
-auto UIContext::text(StringLiteral text, float2 pos, float size, Color inner_color, TextConfig const& cfg, std::optional<size_t> id) noexcept -> TextResult
+auto UIContext::text(StringLiteral text, float2 pos, float size, Color inner_color, TextConfig const& cfg, std::optional<size_t> id, std::span<TextStyleRange const> styles) noexcept -> TextResult
 {
   assert(!text.empty());
   check_draw();
@@ -859,7 +860,7 @@ auto UIContext::text(StringLiteral text, float2 pos, float size, Color inner_col
   auto scale         = draw_scale / _wnd->scale();
   auto tracking      = cfg.tracking / scale;
   auto limit         = cfg.limit_len / scale;
-  auto result_handle = g_text_engine.parse(text, cfg.family, cfg.style, cfg.direction, tracking, limit, cfg.language);
+  auto result_handle = g_text_engine.parse(text, cfg.family, cfg.style, cfg.direction, tracking, limit, cfg.language, styles);
   auto const& result = g_text_engine.get_parse_result(result_handle);
   if (_wnd_ctx->auto_size && _wnd_ctx->first_time_call && !result.generate_complete())
     _wnd_ctx->auto_size_waiting_for_content = true;
@@ -870,7 +871,7 @@ auto UIContext::text(StringLiteral text, float2 pos, float size, Color inner_col
   {
     auto fallback = std::optional<FrameData::TextFallback>{};
     if (id)
-      fallback = FrameData::TextFallback{ *id, get_text_id(text, cfg.family, cfg.style, cfg.direction, tracking, limit, cfg.language) };
+      fallback = FrameData::TextFallback{ *id, get_text_id(text, cfg.family, cfg.style, cfg.direction, tracking, limit, cfg.language, styles) };
     frame_data()->add_text(result_handle, pos, draw_scale, inner_color, cfg.outer_color, cfg.outline_width * _wnd->scale(), cfg.pos_as_baseline, fallback);
   }
 

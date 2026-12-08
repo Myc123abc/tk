@@ -57,7 +57,7 @@ auto load_fonts(std::span<std::string const> paths) noexcept -> std::vector<std:
 
 namespace {
 
-auto draw_text(StringLiteral text, float2 pos, float size, Color color, TextConfig const& cfg, std::optional<size_t> id = {}) noexcept -> TextResult
+auto draw_text(StringLiteral text, float2 pos, float size, Color color, TextConfig const& cfg, std::span<TextStyleRange const> styles, std::optional<size_t> id = {}) noexcept -> TextResult
 {
   if (text.empty())
   {
@@ -67,7 +67,7 @@ auto draw_text(StringLiteral text, float2 pos, float size, Color color, TextConf
   auto const item_pos = pos;
   util::adjust_pos(pos);
   util::adjust_scale(size);
-  auto result = g_ctx.text(text, pos, size, color, cfg, id);
+  auto result = g_ctx.text(text, pos, size, color, cfg, id, styles);
   g_ctx.register_item({ item_pos, item_pos + result.extent });
   return result;
 }
@@ -76,20 +76,36 @@ auto draw_text(StringLiteral text, float2 pos, float size, Color color, TextConf
 
 auto text(StringLiteral text, float2 pos, float size, Color color, TextConfig const& cfg) noexcept -> TextResult
 {
-  return draw_text(text, pos, size, color, cfg);
+  return draw_text(text, pos, size, color, cfg, {});
+}
+
+auto text(StringLiteral text, float2 pos, float size, Color color, TextConfig const& cfg, std::span<TextStyleRange const> styles) noexcept -> TextResult
+{
+  return draw_text(text, pos, size, color, cfg, styles);
 }
 
 auto text(StringID name, StringLiteral text, float2 pos, float size, Color color, TextConfig const& cfg) noexcept -> TextResult
 {
   g_ctx.check_draw();
-  return draw_text(text, pos, size, color, cfg, g_ctx.generic_id(name));
+  return draw_text(text, pos, size, color, cfg, {}, g_ctx.generic_id(name));
+}
+
+auto text(StringID name, StringLiteral text, float2 pos, float size, Color color, TextConfig const& cfg, std::span<TextStyleRange const> styles) noexcept -> TextResult
+{
+  g_ctx.check_draw();
+  return draw_text(text, pos, size, color, cfg, styles, g_ctx.generic_id(name));
 }
 
 auto text(StringLiteral text, float size, TextConfig const& cfg) noexcept -> TextResult
 {
+  return ui::text(text, size, cfg, {});
+}
+
+auto text(StringLiteral text, float size, TextConfig const& cfg, std::span<TextStyleRange const> styles) noexcept -> TextResult
+{
   if (text.empty()) return {};
   util::adjust_scale(size);
-  auto result = g_ctx.text(text, {}, size, {}, cfg);
+  auto result = g_ctx.text(text, {}, size, {}, cfg, {}, styles);
   g_ctx.register_item({ float2{}, result.extent });
   return result;
 }

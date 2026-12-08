@@ -576,6 +576,6 @@ auto text_input(float2 pos, float2 extent, float size, Color color, std::string&
   return result;
 }
 
-// TODO: and future, the input text also can support different text field use different font style.
+// TODO: Preserve text style ranges across edits and use them for drawing and caret placement.
 
 }

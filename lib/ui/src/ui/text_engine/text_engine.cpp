@@ -91,11 +91,11 @@ auto TextEngine::find_parse_result(uint64 text_id) const noexcept -> std::option
   return {};
 }
 
-auto TextEngine::shape_glyphs(std::string_view text, FontStyleKey style, TextDirection direction, std::string_view language, auto&& consume) noexcept -> ResolvedText
+auto TextEngine::shape_glyphs(std::string_view text, FontStyleKey style, TextDirection direction, std::string_view language, std::span<TextStyleRange const> styles, auto&& consume) noexcept -> ResolvedText
 {
   // Resolve by grapheme cluster so ZWJ emoji and variation sequences never
   // split across fonts before HarfBuzz sees them.
-  auto resolved = _font_registry.resolve(text, style);
+  auto resolved = _font_registry.resolve(text, style, styles);
   for (auto const& run : resolved.runs)
   {
     auto const cluster_offset = static_cast<uint>(run.text.data() - text.data());
@@ -117,7 +117,7 @@ auto TextEngine::shape_glyphs(std::string_view text, FontStyleKey style, TextDir
 
 void TextEngine::queue_glyph_uploads(std::string_view text, TextConfig const& cfg, GlyphKeySet& glyphs) noexcept
 {
-  shape_glyphs(text, FontStyleKey(cfg.family, cfg.style), cfg.direction, cfg.language, [&](auto const&, uint, GlyphKey key)
+  shape_glyphs(text, FontStyleKey(cfg.family, cfg.style), cfg.direction, cfg.language, {}, [&](auto const&, uint, GlyphKey key)
   {
     if (!_glyph_store.contains(key) && glyphs.emplace(key).second)
       _glyph_store.preload(key);
@@ -129,25 +129,22 @@ auto TextEngine::glyph_uploads_ready(GlyphKeySet const& glyphs) const noexcept -
   return std::ranges::all_of(glyphs, [&](auto const& key) { return _glyph_store.contains(key); });
 }
 
-auto TextEngine::parse(StringLiteral text, std::string_view family, FontStyle style, TextDirection direction, float tracking, float limit_len, std::string_view language) noexcept -> TextParseResultHandle
+auto TextEngine::parse(StringLiteral text, std::string_view family, FontStyle style, TextDirection direction, float tracking, float limit_len, std::string_view language, std::span<TextStyleRange const> styles) noexcept -> TextParseResultHandle
 {
   assert(!text.empty());
 
-  auto const id = get_text_id(text, family, style, direction, tracking, limit_len, language);
+  auto const id = get_text_id(text, family, style, direction, tracking, limit_len, language, styles);
   if (auto handle = find_parse_result(id))
     return *handle;
 
   auto result          = ParseResult{ text.view(), direction };
   auto glyph_style_key = FontStyleKey(family, style);
-  auto resolved        = shape_glyphs(text.view(), glyph_style_key, direction, language, [&](auto const& glyph, uint cluster_offset, GlyphKey key)
+  auto resolved        = shape_glyphs(text.view(), glyph_style_key, direction, language, styles, [&](auto const& glyph, uint cluster_offset, GlyphKey key)
   {
     result.emplace_back(glyph, cluster_offset, key);
     if (_glyph_store.emplace(key))
       result.generating_glyph_info_keys.emplace(key);
   });
-
-  if (resolved.has_missing_glyphs)
-    _cached_texts_with_missing_glyphs[glyph_style_key].push_back(id);
 
   if (direction == TextDirection::horizontal)
   {
@@ -164,6 +161,8 @@ auto TextEngine::parse(StringLiteral text, std::string_view family, FontStyle st
 
   auto is_generate_complete = result.generate_complete();
   auto handle               = _parse_result_pool.alloc();
+  for (auto missing_style : resolved.missing_styles)
+    _cached_texts_with_missing_glyphs[FontStyleKey(family, missing_style)].emplace_back(id, handle);
   if (direction == TextDirection::horizontal)
   {
     result.apply_tracking(tracking);
@@ -209,11 +208,11 @@ void TextEngine::reload_missing_glyphs() noexcept
 
 void TextEngine::remove_missing_glyphs(FontStyleKey key) noexcept
 {
-  for (auto id : _cached_texts_with_missing_glyphs[key])
+  for (auto const& [id, handle] : _cached_texts_with_missing_glyphs[key])
   {
     auto it = _cached_text_parse_results.find(id);
-    assert(it != _cached_text_parse_results.end());
-    auto handle = it->second;
+    if (it == _cached_text_parse_results.end() || it->second != handle)
+      continue;
     assert(handle.valid());
     _discard_text_parse_result_handles.emplace_back(handle);
     _cached_text_parse_results.erase(it);
@@ -277,7 +276,11 @@ void TextEngine::cancel_glyph_cache_generation() noexcept
 void TextEngine::postprocess() noexcept
 {
   for (auto handle : _discard_text_parse_result_handles)
+  {
+    _generating_results.erase(handle);
+    _deferred_vertical_layouts.erase(handle);
     _parse_result_pool.free(handle);
+  }
   _discard_text_parse_result_handles.clear();
 }
 

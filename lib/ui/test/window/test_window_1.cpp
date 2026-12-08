@@ -1,5 +1,6 @@
 module;
 
+#include <array>
 #include <format>
 
 module tk.ui.test.window.test_window_1;
@@ -77,6 +78,9 @@ void TestWindow1::draw() noexcept
   pen.y += padding.y;
 
   if (!is_confirm_window_closed) close_confirm_window();
+
+  auto const styles = std::array{ ui::TextStyleRange{ 9, 12, ui::FontStyle::bold } };
+  pen.y += ui::text("She said run.", pen, 24, 0x172033ff, {}, styles).extent.y + padding.y;
 
   // text input
   static auto text = std::string{};

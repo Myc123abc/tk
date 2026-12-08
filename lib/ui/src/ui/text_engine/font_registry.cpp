@@ -142,8 +142,16 @@ void FontRegistry::regenerate_missing_glyphs(Font* font, FontStyleKey key) noexc
 }
 
 // split text by grapheme, and record every set of graphemes with supported font.
-auto FontRegistry::resolve(std::string_view text, FontStyleKey key) noexcept -> ResolvedText
+auto FontRegistry::resolve(std::string_view text, FontStyleKey base_key, std::span<TextStyleRange const> styles) noexcept -> ResolvedText
 {
+  auto previous_end = size_t{};
+  for (auto const& range : styles)
+  {
+    err_if(range.begin < previous_end || range.begin >= range.end || range.end > text.size(),
+      "text style ranges must be sorted, nonempty, nonoverlapping and within the text");
+    previous_end = range.end;
+  }
+
   auto result = ResolvedText{};
   result.runs.reserve(text.size());
 
@@ -185,7 +193,7 @@ auto FontRegistry::resolve(std::string_view text, FontStyleKey key) noexcept -> 
     }
     return has_emoji;
   };
-  auto find_cluster_font = [&](std::string_view cluster) -> Font*
+  auto find_cluster_font = [&](std::string_view cluster, FontStyleKey key) -> Font*
   {
     if (prefers_color_emoji(cluster))
     {
@@ -232,10 +240,24 @@ auto FontRegistry::resolve(std::string_view text, FontStyleKey key) noexcept -> 
 
   auto find_grapheme_font = [&](uint it)
   {
-    auto next_it = grapheme_iterator.next(it);
-    auto font    = find_cluster_font(grapheme_iterator.grapheme(it, next_it));
+    auto const next_it = grapheme_iterator.next(it);
+    auto       key     = base_key;
+    if (!styles.empty())
+    {
+      auto const& range = styles.front();
+      if (range.begin <= it)
+      {
+        err_if(next_it > range.end, "text style range ends inside a grapheme");
+        key.style = range.style;
+        if (next_it == range.end) styles = styles.subspan(1);
+      }
+      else
+        err_if(next_it > range.begin, "text style range begins inside a grapheme");
+    }
+    auto font = find_cluster_font(grapheme_iterator.grapheme(it, next_it), key);
     if (!font) font = find_font(next_codepoint(text, it).codepoint, key);
-    result.has_missing_glyphs |= !font;
+    if (!font && std::ranges::find(result.missing_styles, key.style) == result.missing_styles.end())
+      result.missing_styles.push_back(key.style);
     return std::pair{ font, next_it };
   };
 

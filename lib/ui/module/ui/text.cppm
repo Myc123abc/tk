@@ -27,6 +27,14 @@ enum class FontStyle
   italic_bold,
 };
 
+// Half-open UTF-8 byte range. Both offsets must be grapheme boundaries.
+struct TextStyleRange
+{
+  std::size_t begin{};
+  std::size_t end{};
+  FontStyle   style{};
+};
+
 enum class TextDirection
 {
   horizontal,
@@ -111,16 +119,22 @@ private:
  */
 auto text(StringLiteral text, float2 pos, float size, Color color, TextConfig const& cfg = {}) noexcept -> TextResult;
 
+// Lay out the whole string together. Supply sorted, nonempty, nonoverlapping
+// ranges. Uncovered text uses cfg.style. Load fonts for each requested style.
+auto text(StringLiteral text, float2 pos, float size, Color color, TextConfig const& cfg, std::span<TextStyleRange const> styles) noexcept -> TextResult;
+
 // Keep this text instance's last ready layout while the current glyphs load.
 // The name must be unique in the current UI ID scope and stable across edits.
 // The result describes the current layout. Empty text clears the fallback.
 auto text(StringID name, StringLiteral text, float2 pos, float size, Color color, TextConfig const& cfg = {}) noexcept -> TextResult;
+auto text(StringID name, StringLiteral text, float2 pos, float size, Color color, TextConfig const& cfg, std::span<TextStyleRange const> styles) noexcept -> TextResult;
 
 /**
  * get parse result of text with sepcific config
  * @return text parse result
  */
 auto text(StringLiteral text, float size, TextConfig const& cfg = {}) noexcept -> TextResult;
+auto text(StringLiteral text, float size, TextConfig const& cfg, std::span<TextStyleRange const> styles) noexcept -> TextResult;
 
 struct TextInputResult
 {

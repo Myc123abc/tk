@@ -30,7 +30,7 @@ struct ResolvedText
 {
   std::vector<ResolvedFontRun> runs;
   TextLineMetrics              metrics;
-  bool                         has_missing_glyphs{};
+  std::vector<FontStyle>       missing_styles;
 };
 
 // Owns loaded fonts and converts grapheme clusters into contiguous font runs.
@@ -42,7 +42,7 @@ public:
   auto load_font(std::string const& path) noexcept -> std::expected<FontInfo, FontLoadErrorType>;
   auto load_fonts(std::span<std::string const> paths) noexcept -> std::vector<std::expected<FontInfo, FontLoadErrorType>>;
 
-  auto resolve(std::string_view text, FontStyleKey key) noexcept -> ResolvedText;
+  auto resolve(std::string_view text, FontStyleKey key, std::span<TextStyleRange const> styles) noexcept -> ResolvedText;
   auto notdef_font() noexcept -> Font*;
   auto font(FontStyleKey key) const noexcept -> Font*;
 
