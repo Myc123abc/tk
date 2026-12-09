@@ -1,4 +1,5 @@
-option(BUILD_TK_UI_TEST "Build tk ui test program." ON)
+option(BUILD_TK_UI_TEST "Build tk UI automated tests." ON)
+option(BUILD_TK_UI_DEMO "Build tk UI demos." ${BUILD_TK_UI_TEST})
 
 set(FT_DISABLE_ZLIB     ON)
 set(FT_DISABLE_BZIP2    ON)
@@ -111,6 +112,11 @@ function(tk_ui_copy_shader target)
 endfunction()
 
 if (BUILD_TK_UI_TEST)
+  target_sources(tk-ui PRIVATE test/text_input_tests.cpp)
   enable_testing()
   add_subdirectory(test)
+endif()
+
+if (BUILD_TK_UI_DEMO)
+  add_subdirectory(demo)
 endif()

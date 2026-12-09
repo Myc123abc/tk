@@ -2,14 +2,14 @@ module;
 
 #include <string_view>
 
-export module tk.ui.test.window.test_window_2;
+export module tk.ui.demo.window.test_window_2;
 
 import tk.base;
 import tk.ui;
-import tk.ui.test.font;
-import tk.ui.test.playback_button;
-import tk.ui.test.window.base;
-import tk.ui.test.window.common;
+import tk.ui.demo.font;
+import tk.ui.demo.playback_button;
+import tk.ui.demo.window.base;
+import tk.ui.demo.window.common;
 
 using namespace tk;
 

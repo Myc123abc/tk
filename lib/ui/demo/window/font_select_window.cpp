@@ -6,13 +6,13 @@ module;
 #include <iterator>
 #include <string>
 
-module tk.ui.test.window.font_select_window;
+module tk.ui.demo.window.font_select_window;
 
 import tk.base;
 import tk.log;
 import tk.string_id;
 import tk.ui;
-import tk.ui.test.font;
+import tk.ui.demo.font;
 
 using namespace tk;
 

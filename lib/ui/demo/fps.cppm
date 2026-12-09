@@ -5,7 +5,7 @@ module;
 #include <algorithm>
 #include <limits>
 
-export module tk.ui.test.fps;
+export module tk.ui.demo.fps;
 
 import tk.base;
 import tk.ui;

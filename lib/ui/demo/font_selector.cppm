@@ -7,7 +7,7 @@ module;
 #include <utility>
 #include <vector>
 
-export module tk.ui.test.font_selector;
+export module tk.ui.demo.font_selector;
 
 import tk.base;
 import tk.hash;

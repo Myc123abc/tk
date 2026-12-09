@@ -3,13 +3,13 @@ module;
 #include <format>
 #include <optional>
 
-module tk.ui.test.window.test_window_1;
+module tk.ui.demo.window.test_window_1;
 
 import tk.base;
 import tk.string_id;
 import tk.ui;
-import tk.ui.test.window.font_select_window;
-import tk.ui.test.window.test_window_2;
+import tk.ui.demo.window.font_select_window;
+import tk.ui.demo.window.test_window_2;
 
 using namespace tk;
 
@@ -112,6 +112,29 @@ void TestWindow1::draw() noexcept
   if (res.caret)
     ui::rectangle(res.caret->left_top(), res.caret->right_bottom(), 0x172033ff);
   ui::rectangle(pen, pen + extent, res.is_actived ? 0x0000ffff : 0x000000ff, 1, 0.25f);
+
+  pen.y += extent.y + padding.y;
+  static auto wrap_area = true;
+  pen.y += ui::check_box("wrap text area", "Wrap multiline text", pen, wrap_area, check_box_cfg).y + padding.y;
+  static auto notes = std::string{
+    "Edit this paragraph to try wrapping and moving the caret between visual lines.\n"
+    "Press Enter for a new line.\n"
+    "\n"
+    "Use the mouse wheel to scroll."
+  };
+  static auto note_styles = []
+  {
+    auto styles = ui::TextStyleRanges{};
+    styles.set({ 5, 19 }, ui::FontStyle::bold);
+    return styles;
+  }();
+  auto const area_extent = float2{ 360, 120 };
+  auto const area = ui::text_area(pen, area_extent, 17, 0x172033ff, notes, {}, note_styles, wrap_area);
+  for (auto const& line : area.selection_lines)
+    ui::rectangle(line.left_top(), line.right_bottom(), 0x60a5fa50);
+  if (area.caret)
+    ui::rectangle(area.caret->left_top(), area.caret->right_bottom(), 0x172033ff);
+  ui::rectangle(pen, pen + area_extent, area.is_actived ? 0x0000ffff : 0x000000ff, 1, 0.25f);
 }
 
 void TestWindow1::close_confirm_window() noexcept

@@ -1,10 +1,10 @@
-export module tk.ui.test.window.font_select_window;
+export module tk.ui.demo.window.font_select_window;
 
 import tk.base;
 import tk.ui;
-import tk.ui.test.font;
-import tk.ui.test.window.base;
-import tk.ui.test.window.common;
+import tk.ui.demo.font;
+import tk.ui.demo.window.base;
+import tk.ui.demo.window.common;
 
 using namespace tk;
 

@@ -3,13 +3,13 @@ module;
 #include <format>
 #include <string>
 
-export module tk.ui.test.window.test_window_1;
+export module tk.ui.demo.window.test_window_1;
 
 import tk.base;
 import tk.ui;
-import tk.ui.test.fps;
-import tk.ui.test.window.base;
-import tk.ui.test.window.common;
+import tk.ui.demo.fps;
+import tk.ui.demo.window.base;
+import tk.ui.demo.window.common;
 
 using namespace tk;
 

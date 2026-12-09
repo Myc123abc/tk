@@ -8,7 +8,7 @@ module;
 #include <string>
 #include <vector>
 
-module tk.ui.test.window.test_window_2;
+module tk.ui.demo.window.test_window_2;
 
 import tk.base;
 import tk.flag;
@@ -17,7 +17,7 @@ import tk.log;
 import tk.rect;
 import tk.string_id;
 import tk.ui;
-import tk.ui.test.font;
+import tk.ui.demo.font;
 
 using namespace tk;
 

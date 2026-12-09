@@ -1,39 +1,11 @@
-import tk.base;
-import tk.flag;
-import tk.hash;
-import tk.rect;
-import tk.string_id;
 import tk.ui;
-import tk.ui.test.font;
-import tk.ui.test.window.font_select_window;
-import tk.ui.test.window.test_window_1;
-import tk.ui.test.window.test_window_2;
 
-using namespace tk;
+extern "C" bool tk_test_text_input() noexcept;
 
 int main()
 {
   tk::init();
-
-  font_init();
-  test_window_1.init();
-  test_window_2.init();
-
-  test_window_1.show();
-
-  while
-  (
-    test_window_1.is_shown()      ||
-    test_window_2.is_shown()      ||
-    font_select_window.is_shown()
-  )
-  {
-    test_window_1.calc_fps();
-    test_window_1();
-    test_window_2();
-    font_select_window();
-    tk::update();
-  }
-
+  auto const passed = tk_test_text_input();
   tk::destroy();
+  return passed ? 0 : 1;
 }

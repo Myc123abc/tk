@@ -3,7 +3,7 @@ module;
 #include <expected>
 #include <string_view>
 
-export module tk.ui.test.window.common;
+export module tk.ui.demo.window.common;
 
 import tk.base;
 import tk.log;

@@ -2,7 +2,7 @@ module;
 
 #include <optional>
 
-export module tk.ui.test.window.base;
+export module tk.ui.demo.window.base;
 
 import tk.base;
 import tk.string_id;

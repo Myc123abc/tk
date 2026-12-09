@@ -3,11 +3,11 @@ module;
 #include <array>
 #include <string_view>
 
-export module tk.ui.test.font;
+export module tk.ui.demo.font;
 
 import tk.base;
 import tk.ui;
-import tk.ui.test.font_selector;
+import tk.ui.demo.font_selector;
 
 using namespace tk;
 

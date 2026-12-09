@@ -2,7 +2,7 @@ module;
 
 #include <vector>
 
-export module tk.ui.test.playback_button;
+export module tk.ui.demo.playback_button;
 
 import tk.base;
 import tk.hash;
