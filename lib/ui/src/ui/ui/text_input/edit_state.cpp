@@ -30,46 +30,63 @@ EditState::EditState() = default;
 EditState::~EditState() = default;
 auto EditState::operator=(EditState&&) -> EditState& = default;
 
-auto EditState::grapheme_offsets() noexcept -> std::vector<uint> const&
+auto EditState::grapheme_offsets(std::string_view value) noexcept -> std::vector<uint> const&
 {
   if (_grapheme_offsets.empty())
-    _grapheme_offsets = get_grapheme_offsets(current.value);
+    _grapheme_offsets = get_grapheme_offsets(value);
   return _grapheme_offsets;
 }
 
-void EditState::replace(uint first, uint last, std::string_view replacement)
+void EditState::replace(std::string& value, uint first, uint last, std::string_view replacement)
 {
   if (first == last && replacement.empty()) return;
-  save(_undo);
+  auto delta = EditDelta{ first, value.substr(first, last - first), std::string{ replacement }, current };
   _redo.clear();
-  current.value.replace(first, last - first, replacement);
+  value.replace(first, last - first, delta.inserted);
+  ++text_revision;
   invalidate_offsets();
   current.caret = current.anchor = first + static_cast<uint>(replacement.size());
   if (!current.styles.ranges().empty())
-    replace_styles(first, last, current.caret);
+    replace_styles(value, first, last, current.caret);
+  save(_undo, std::move(delta));
 }
 
-void EditState::restore(bool forward)
+void EditState::restore(std::string& value, bool forward)
 {
   auto& source = forward ? _redo : _undo;
   if (source.empty()) return;
-  save(forward ? _undo : _redo);
-  current = std::move(source.back());
+  auto delta = std::move(source.back());
   source.pop_back();
-  invalidate_offsets();
+  if (!delta.inserted.empty() || !delta.removed.empty())
+  {
+    value.replace(delta.first, delta.inserted.size(), delta.removed);
+    ++text_revision;
+    invalidate_offsets();
+    std::swap(delta.inserted, delta.removed);
+  }
+  std::swap(current, delta.previous);
+  save(forward ? _undo : _redo, std::move(delta));
 }
 
 void EditState::set_styles(TextStyleRanges const& styles)
 {
-  save(_undo);
+  save(_undo, { .previous = current });
   _redo.clear();
   current.styles = styles;
 }
 
-void EditState::replace_styles(uint first, uint last, uint inserted_end)
+auto EditState::undo_text_bytes() const noexcept -> size_t
+{
+  auto bytes = size_t{};
+  for (auto const& delta : _undo)
+    bytes += delta.removed.size() + delta.inserted.size();
+  return bytes;
+}
+
+void EditState::replace_styles(std::string_view value, uint first, uint last, uint inserted_end)
 {
   auto        styles  = std::vector<TextStyleRange>{};
-  auto const& offsets = grapheme_offsets();
+  auto const& offsets = grapheme_offsets(value);
   auto        append  = [&](size_t begin, size_t end, FontStyle style)
   {
     if (begin >= end) return;
@@ -103,10 +120,10 @@ void EditState::invalidate_offsets() noexcept
   _word_offsets.clear();
 }
 
-void EditState::save(std::deque<Snapshot>& history)
+void EditState::save(std::deque<EditDelta>& history, EditDelta delta)
 {
   if (history.size() == 64) history.pop_front();
-  history.push_back(current);
+  history.push_back(std::move(delta));
 }
 
 auto get_word_offsets(std::string_view value, std::span<uint const> offsets) -> std::vector<uint>
@@ -162,10 +179,10 @@ auto get_word_offsets(std::string_view value, std::span<uint const> offsets) -> 
   return words;
 }
 
-auto EditState::word_offsets() noexcept -> std::vector<uint> const&
+auto EditState::word_offsets(std::string_view value) noexcept -> std::vector<uint> const&
 {
   if (_word_offsets.empty())
-    _word_offsets = get_word_offsets(current.value, grapheme_offsets());
+    _word_offsets = get_word_offsets(value, grapheme_offsets(value));
   return _word_offsets;
 }
 
@@ -186,11 +203,11 @@ auto word_target(std::string_view value, std::span<uint const> words, uint caret
   return 0;
 }
 
-void edit(EditState& state, InputSystem::TextEvent event, HWND window, bool multiline, uint tab_spaces)
+void edit(EditState& state, std::string& value, InputSystem::TextEvent event, HWND window, bool multiline, uint tab_spaces)
 {
-  auto&       [value, caret, anchor, _] = state.current;
-  auto const& offsets                   = state.grapheme_offsets();
-  auto        at                        = std::lower_bound(offsets.begin(), offsets.end(), caret);
+  auto&       [caret, anchor, styles] = state.current;
+  auto const& offsets                 = state.grapheme_offsets(value);
+  auto        at                      = std::lower_bound(offsets.begin(), offsets.end(), caret);
 
   caret  = *at;
   anchor = *std::lower_bound(offsets.begin(), offsets.end(), anchor);
@@ -202,7 +219,7 @@ void edit(EditState& state, InputSystem::TextEvent event, HWND window, bool mult
 
   auto adjacent_stop = [&](bool forward)
   {
-    if (event.control) return word_target(value, state.word_offsets(), caret, forward);
+    if (event.control) return word_target(value, state.word_offsets(value), caret, forward);
     return forward ? next : prev;
   };
   auto move = [&](uint position)
@@ -216,7 +233,7 @@ void edit(EditState& state, InputSystem::TextEvent event, HWND window, bool mult
   {
     auto inserted = std::string{};
     append_codepoint(inserted, event.codepoint);
-    state.replace(first, last, inserted);
+    state.replace(value, first, last, inserted);
     return;
   }
 
@@ -224,11 +241,11 @@ void edit(EditState& state, InputSystem::TextEvent event, HWND window, bool mult
   switch (event.key)
   {
   case Key::Return:
-    state.replace(first, last, "\n");
+    state.replace(value, first, last, "\n");
     break;
   case Key::Tab:
     if (tab_spaces && !event.control && !event.shift)
-      state.replace(first, last, std::string(tab_spaces, ' '));
+      state.replace(value, first, last, std::string(tab_spaces, ' '));
     break;
   case Key::Left:
     move(!event.control && !event.shift && first != last ? first : adjacent_stop(false));
@@ -243,7 +260,7 @@ void edit(EditState& state, InputSystem::TextEvent event, HWND window, bool mult
     move(offsets.back());
     break;
   case Key::Backspace:
-    state.replace(first != last ? first : adjacent_stop(false), last, {});
+    state.replace(value, first != last ? first : adjacent_stop(false), last, {});
     break;
   case Key::Delete:
   {
@@ -260,13 +277,13 @@ void edit(EditState& state, InputSystem::TextEvent event, HWND window, bool mult
           end = *stop;
         else
         {
-          auto const& words    = state.word_offsets();
+          auto const& words    = state.word_offsets(value);
           auto        boundary = std::upper_bound(words.begin(), words.end(), caret);
           end = boundary == words.end() ? offsets.back() : *boundary;
         }
       }
     }
-    state.replace(first, end, {});
+    state.replace(value, first, end, {});
     break;
   }
   case Key::A:
@@ -277,16 +294,16 @@ void edit(EditState& state, InputSystem::TextEvent event, HWND window, bool mult
   case Key::X:
     if (first == last) break;
     if (copy_text(window, std::string_view{ value }.substr(first, last - first)) && event.key == Key::X)
-      state.replace(first, last, {});
+      state.replace(value, first, last, {});
     break;
   case Key::V:
-    if (auto pasted = paste_text(window, multiline, tab_spaces); !pasted.empty()) state.replace(first, last, pasted);
+    if (auto pasted = paste_text(window, multiline, tab_spaces); !pasted.empty()) state.replace(value, first, last, pasted);
     break;
   case Key::Z:
-    state.restore(event.shift);
+    state.restore(value, event.shift);
     break;
   case Key::Y:
-    state.restore(true);
+    state.restore(value, true);
     break;
   default:
     break;

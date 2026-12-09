@@ -25,40 +25,46 @@ struct EditState
   ~EditState();
   auto operator=(EditState&&) -> EditState&;
 
-  // TODO: Store edit deltas (position, removed and inserted text, and caret/selection state).
-  // Group consecutive typing into one undo step and cap history by memory usage.
-  struct Snapshot
+  struct Selection
   {
-    std::string     value;
     uint            caret{};
     uint            anchor{};
     TextStyleRanges styles;
   };
 
-  Snapshot              current;
+  Selection             current;
+  size_t                text_revision{};
   float2                scroll{};
   std::optional<size_t> caret_row;
   std::optional<float>  preferred_x;
   bool                  dragging{};
 
-  auto grapheme_offsets() noexcept -> std::vector<uint> const&;
+  auto grapheme_offsets(std::string_view value) noexcept -> std::vector<uint> const&;
 
-  auto word_offsets() noexcept -> std::vector<uint> const&;
+  auto word_offsets(std::string_view value) noexcept -> std::vector<uint> const&;
 
-  void replace(uint first, uint last, std::string_view replacement);
+  void replace(std::string& value, uint first, uint last, std::string_view replacement);
 
-  void restore(bool forward);
+  void restore(std::string& value, bool forward);
 
   void set_styles(TextStyleRanges const& styles);
+  auto undo_text_bytes() const noexcept -> size_t;
 
 private:
-  void replace_styles(uint first, uint last, uint inserted_end);
+  struct EditDelta
+  {
+    uint        first{};
+    std::string removed;
+    std::string inserted;
+    Selection   previous;
+  };
+
+  void replace_styles(std::string_view value, uint first, uint last, uint inserted_end);
   void invalidate_offsets() noexcept;
-  void save(std::deque<Snapshot>& history);
+  static void save(std::deque<EditDelta>& history, EditDelta delta);
 
-private:
-  std::deque<Snapshot> _undo;
-  std::deque<Snapshot> _redo;
+  std::deque<EditDelta> _undo;
+  std::deque<EditDelta> _redo;
   std::vector<uint>    _grapheme_offsets;
   std::vector<uint>    _word_offsets;
 };
@@ -97,7 +103,7 @@ struct AreaLayout
 auto normalize_pasted_text(std::string_view value, bool multiline, uint tab_spaces) -> std::string;
 auto copy_text(HWND window, std::string_view selected) -> bool;
 auto paste_text(HWND window, bool multiline, uint tab_spaces) -> std::string;
-void edit(EditState& state, InputSystem::TextEvent event, HWND window, bool multiline, uint tab_spaces);
+void edit(EditState& state, std::string& value, InputSystem::TextEvent event, HWND window, bool multiline, uint tab_spaces);
 
 struct InputLineLayout
 {
@@ -110,6 +116,6 @@ auto nearest_stop(AreaRow const& row, float x) noexcept -> AreaStop;
 auto stop_x(AreaRow const& row, uint byte) noexcept -> float;
 auto area_selection_rects(AreaLayout const& layout, uint2 selection, float2 origin, Rect clip, float newline_width) -> std::vector<Rect>;
 auto make_area_layout(std::string_view value, float size, TextConfig const& cfg, std::span<TextStyleRange const> styles) noexcept -> AreaLayout;
-void move_area_caret(EditState& state, InputSystem::TextEvent event, AreaLayout const& layout);
+void move_area_caret(EditState& state, std::string_view value, InputSystem::TextEvent event, AreaLayout const& layout);
 
 }

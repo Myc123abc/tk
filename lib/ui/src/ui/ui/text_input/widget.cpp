@@ -73,13 +73,15 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
   }
 
   // focuse on current text input
-  static auto state        = EditState{};
-  static auto state_window = HWND{};
-  static auto state_id     = size_t{};
+  static auto state         = EditState{};
+  static auto state_window  = HWND{};
+  static auto state_id      = size_t{};
+  static auto state_text_id = uint64{};
 
-  auto styles = style_ranges ? style_ranges->get().ranges() : std::span<TextStyleRange const>{};
+  auto literal = StringLiteral{ value };
+  auto styles  = style_ranges ? style_ranges->get().ranges() : std::span<TextStyleRange const>{};
 
-  auto same_value          = state_window == handle && state_id == id && state.current.value == value;
+  auto same_value          = state_window == handle && state_id == id && state_text_id == literal.id();
   auto styles_changed      = style_ranges && same_value && state.current.styles != style_ranges->get();
   auto activated           = clicked && !focused;
   auto restoring_selection = styles_changed && !focused && !input.text_focus_window && state.current.caret != state.current.anchor && GetFocus() == handle;
@@ -90,7 +92,11 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
     input.blur_text_input();
     input.text_focus_window = handle;
     input.text_focus_id     = id;
-    if (activated && !styles_changed && !(multiline && same_value)) state = {};
+    if (activated && !styles_changed && !(multiline && same_value))
+    {
+      state         = {};
+      state_text_id = {};
+    }
     state.dragging          = false;
     state_window            = handle;
     state_id                = id;
@@ -122,22 +128,20 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
     input.text_focus_seen = true;
 
     // update to current string content
-    if (state.current.value != value || !std::ranges::equal(state.current.styles.ranges(), styles))
+    if (state_text_id != literal.id() || !std::ranges::equal(state.current.styles.ranges(), styles))
     {
-      state               = {};
-      // TODO: is this worse if string too big?
-      // let make text_input can multiple lines text input
-      // impl a text edit feature, this will have huge content for a file content to edit
-      state.current.value = value;
+      state         = {};
+      state_text_id = literal.id();
       if (style_ranges) state.current.styles = style_ranges->get();
       state.current.caret = state.current.anchor = static_cast<uint>(value.size());
     }
+    auto text_revision = state.text_revision;
 
     // cursor click or drug select text
     auto mouse = input[Key::Mouse_Left_Button];
     if (clicked || (state.dragging && (mouse.contains(KeyState::down) || mouse == KeyState::up)))
     {
-      auto const& offsets = state.grapheme_offsets();
+      auto const& offsets = state.grapheme_offsets(value);
       auto        point   = g_ctx.client_to_widget(clicked ? click_pos : g_ctx.cursor_pos_on_window());
       auto        x       = point.x - left + state.scroll.x;
       if (multiline)
@@ -177,12 +181,12 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
             (event.key == Key::Up || event.key == Key::Down ||
               (!event.control && (event.key == Key::Home || event.key == Key::End || event.key == Key::Left || event.key == Key::Right))))
         {
-          if (!area) area = make_area_layout(state.current.value, size, format, state.current.styles.ranges());
-          move_area_caret(state, event, *area);
+          if (!area) area = make_area_layout(value, size, format, state.current.styles.ranges());
+          move_area_caret(state, value, event, *area);
         }
         else
         {
-          edit(state, event, handle, multiline, options.tab_spaces);
+          edit(state, value, event, handle, multiline, options.tab_spaces);
           area.reset();
           state.caret_row.reset();
           state.preferred_x.reset();
@@ -190,11 +194,11 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
         follow_caret = true;
       }
 
-    // replace text content if changed
-    if (state.current.value != value)
+    if (text_revision != state.text_revision)
     {
-      value   = state.current.value;
-      changed = true;
+      literal  = StringLiteral{ value };
+      changed |= state_text_id != literal.id();
+      state_text_id = literal.id();
     }
     if (style_ranges && style_ranges->get() != state.current.styles)
     {
@@ -205,10 +209,10 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
 
   }
 
-  auto owns_selection = state_window == handle && state_id == id && state.current.value == value && state.current.caret != state.current.anchor;
+  auto owns_selection = state_window == handle && state_id == id && state_text_id == literal.id() && state.current.caret != state.current.anchor;
   if (!multiline && (focused || owns_selection))
   {
-    auto const& offsets       = state.grapheme_offsets();
+    auto const& offsets       = state.grapheme_offsets(value);
     auto        visible_width = std::max(0.f, width - 1.f);
     if (line.positions.empty() || changed) line = make_input_line_layout(value, offsets, size, format, styles);
     line_height = line.height;
@@ -234,7 +238,7 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
       scroll.y = std::clamp(state.scroll.y, 0.f, max_y);
       if (focused && (follow_caret || changed))
       {
-        auto const& offsets = state.grapheme_offsets();
+        auto const& offsets = state.grapheme_offsets(value);
         auto        byte    = *std::lower_bound(offsets.begin(), offsets.end(), state.current.caret);
         auto const& row     = area->rows[area->row_for(byte, state.caret_row)];
         auto        x       = stop_x(row, byte);
@@ -287,7 +291,6 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
   {
     auto dpi       = window->scale();
     auto scale     = size / FT_Pixel_Size;
-    auto literal   = StringLiteral{ value };
     auto tracking  = format.tracking / scale;
     auto text_id   = get_text_id(literal, format.family, format.style, format.direction, tracking, 0, format.language, styles);
     auto handle    = g_text_engine.parse(literal, format.family, format.style, format.direction, tracking, 0, format.language, styles);
@@ -304,7 +307,7 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
   auto result = TextInputResult{ .is_actived = focused, .is_hovered = hovered, .changed = changed };
   if (owns_selection)
   {
-    auto const& offsets = state.grapheme_offsets();
+    auto const& offsets = state.grapheme_offsets(value);
     auto        first   = *std::lower_bound(offsets.begin(), offsets.end(), std::min(state.current.caret, state.current.anchor));
     auto        last    = *std::lower_bound(offsets.begin(), offsets.end(), std::max(state.current.caret, state.current.anchor));
     if (first != last) result.selection_bytes = uint2{ first, last };
@@ -324,7 +327,7 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
   if (focused && multiline)
   {
     auto const& clip    = inner;
-    auto const& offsets = state.grapheme_offsets();
+    auto const& offsets = state.grapheme_offsets(value);
     auto        byte    = *std::lower_bound(offsets.begin(), offsets.end(), state.current.caret);
     auto const& row     = area->rows[area->row_for(byte, state.caret_row)];
     auto        x       = text_x + stop_x(row, byte);

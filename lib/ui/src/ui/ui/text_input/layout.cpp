@@ -206,10 +206,10 @@ auto make_area_layout(std::string_view value, float size, TextConfig const& cfg,
   return layout;
 }
 
-void move_area_caret(EditState& state, InputSystem::TextEvent event, AreaLayout const& layout)
+void move_area_caret(EditState& state, std::string_view value, InputSystem::TextEvent event, AreaLayout const& layout)
 {
   auto&       caret   = state.current.caret;
-  auto const& offsets = state.grapheme_offsets();
+  auto const& offsets = state.grapheme_offsets(value);
   caret = *std::lower_bound(offsets.begin(), offsets.end(), caret);
   state.current.anchor = *std::lower_bound(offsets.begin(), offsets.end(), state.current.anchor);
   auto row = layout.row_for(caret, state.caret_row);

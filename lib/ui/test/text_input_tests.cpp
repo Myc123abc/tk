@@ -3,7 +3,9 @@ module;
 #include <windows.h>
 
 #include <cmath>
+#include <chrono>
 #include <cstdio>
+#include <deque>
 #include <optional>
 #include <string>
 
@@ -74,64 +76,65 @@ extern "C" bool tk_test_text_input() noexcept
     "soft-wrapped selection has no newline marker");
 
   auto state = EditState{};
-  state.current.value = "mmmm";
+  auto value = std::string{};
+  value = "mmmm";
   state.current.caret = state.current.anchor = boundary;
   state.caret_row = 0;
-  move_area_caret(state, { .key = Key::Right }, wrapped);
+  move_area_caret(state, value, { .key = Key::Right }, wrapped);
   check(state.current.caret == boundary && state.caret_row == 1, "right crosses the wrap before advancing the byte");
-  move_area_caret(state, { .key = Key::Left }, wrapped);
+  move_area_caret(state, value, { .key = Key::Left }, wrapped);
   check(state.current.caret == boundary && state.caret_row == 0, "left reaches the preceding visual line end");
-  move_area_caret(state, { .key = Key::Home }, wrapped);
+  move_area_caret(state, value, { .key = Key::Home }, wrapped);
   check(state.current.caret == 0, "Home uses the visual line");
-  move_area_caret(state, { .key = Key::End }, wrapped);
+  move_area_caret(state, value, { .key = Key::End }, wrapped);
   check(state.current.caret == boundary && state.caret_row == 0, "End uses the visual line");
 
   config.limit_len = 0.f;
   state = {};
-  state.current.value = "aaaaaa\naa\naaaaaa";
+  value = "aaaaaa\naa\naaaaaa";
   state.current.caret = state.current.anchor = 4;
-  auto lines = make_area_layout(state.current.value, size, config, {});
-  move_area_caret(state, { .key = Key::Down, .shift = true }, lines);
+  auto lines = make_area_layout(value, size, config, {});
+  move_area_caret(state, value, { .key = Key::Down, .shift = true }, lines);
   check(state.current.caret == 9 && state.current.anchor == 4, "Shift+Down selects into a shorter line");
-  move_area_caret(state, { .key = Key::Down, .shift = true }, lines);
+  move_area_caret(state, value, { .key = Key::Down, .shift = true }, lines);
   check(state.current.caret == 14 && state.current.anchor == 4, "vertical movement remembers the preferred column");
 
   state = {};
-  state.current.value = "ab\ncd";
+  value = "ab\ncd";
   state.current.styles.set({ 0, 5 }, FontStyle::bold);
   auto const original_styles = state.current.styles;
   state.current.anchor = 1;
   state.current.caret = 4;
-  edit(state, { .key = Key::Return }, nullptr, true, 4);
-  check(state.current.value == "a\nd" && state.current.caret == 2 && state.current.anchor == 2 &&
+  edit(state, value, { .key = Key::Return }, nullptr, true, 4);
+  check(value == "a\nd" && state.current.caret == 2 && state.current.anchor == 2 &&
     state.current.styles.ranges().size() == 1 && state.current.styles.ranges()[0].end == 3, "Enter replaces a cross-line selection and updates styles");
-  edit(state, { .key = Key::Z }, nullptr, true, 4);
-  check(state.current.value == "ab\ncd" && state.current.styles == original_styles &&
+  edit(state, value, { .key = Key::Z }, nullptr, true, 4);
+  check(value == "ab\ncd" && state.current.styles == original_styles &&
     state.current.anchor == 1 && state.current.caret == 4, "undo restores selection, text and styles");
-  edit(state, { .key = Key::Y }, nullptr, true, 4);
-  check(state.current.value == "a\nd", "redo restores the newline edit");
-  edit(state, { .key = Key::Backspace }, nullptr, true, 4);
-  check(state.current.value == "ad", "Backspace joins hard lines");
+  edit(state, value, { .key = Key::Y }, nullptr, true, 4);
+  check(value == "a\nd", "redo restores the newline edit");
+  edit(state, value, { .key = Key::Backspace }, nullptr, true, 4);
+  check(value == "ad", "Backspace joins hard lines");
 
   state = {};
-  state.current.value = "hello   world";
+  value = "hello   world";
   state.current.caret = state.current.anchor = 5;
-  edit(state, { .key = Key::Right, .control = true }, nullptr, false, 4);
+  edit(state, value, { .key = Key::Right, .control = true }, nullptr, false, 4);
   check(state.current.caret == 13, "Ctrl+Right moves across whitespace and the next word");
-  edit(state, { .key = Key::Left, .control = true }, nullptr, false, 4);
+  edit(state, value, { .key = Key::Left, .control = true }, nullptr, false, 4);
   check(state.current.caret == 8, "Ctrl+Left moves to the start of the word");
-  edit(state, { .key = Key::Backspace, .control = true }, nullptr, false, 4);
-  check(state.current.value == "world", "Ctrl+Backspace deletes the preceding space and word together");
-  edit(state, { .key = Key::Z }, nullptr, false, 4);
+  edit(state, value, { .key = Key::Backspace, .control = true }, nullptr, false, 4);
+  check(value == "world", "Ctrl+Backspace deletes the preceding space and word together");
+  edit(state, value, { .key = Key::Z }, nullptr, false, 4);
   state.current.caret = state.current.anchor = 5;
-  edit(state, { .key = Key::Delete, .control = true }, nullptr, false, 4);
-  check(state.current.value == "helloworld" && state.current.caret == 5, "Ctrl+Delete stops after whitespace");
-  edit(state, { .key = Key::Delete, .control = true }, nullptr, false, 4);
-  check(state.current.value == "hello", "Ctrl+Delete removes the remaining word from inside it");
-  state.current.value = "a\n  b";
+  edit(state, value, { .key = Key::Delete, .control = true }, nullptr, false, 4);
+  check(value == "helloworld" && state.current.caret == 5, "Ctrl+Delete stops after whitespace");
+  edit(state, value, { .key = Key::Delete, .control = true }, nullptr, false, 4);
+  check(value == "hello", "Ctrl+Delete removes the remaining word from inside it");
+  value = "a\n  b";
   state.current.caret = state.current.anchor = 1;
-  edit(state, { .key = Key::Delete, .control = true }, nullptr, true, 4);
-  check(state.current.value == "ab", "Ctrl+Delete removes multiline whitespace without deleting the next word");
+  edit(state, value, { .key = Key::Delete, .control = true }, nullptr, true, 4);
+  check(value == "ab", "Ctrl+Delete removes multiline whitespace without deleting the next word");
 
   auto unicode = make_area_layout("é\n日本", size, config, {});
   check(unicode.rows.size() == 2 && unicode.rows[0].stops.size() == 2 && unicode.rows[0].stops.back().byte == 3 &&
@@ -147,9 +150,10 @@ extern "C" bool tk_test_text_input() noexcept
   input.record_typed_character(window, L'\r');
   check(input.text_events.size() == 1 && input.text_events.front().key == Key::Return, "Enter queues exactly one edit event");
   state = {};
+  value.clear();
   for (auto event : input.text_events)
-    edit(state, event, window, true, 4);
-  check(state.current.value == "\n" && state.current.caret == 1, "queued Enter creates one newline and advances the caret");
+    edit(state, value, event, window, true, 4);
+  check(value == "\n" && state.current.caret == 1, "queued Enter creates one newline and advances the caret");
   input.ime_composing = true;
   input.record_text_input_command(window, Key::Return, false, false);
   check(input.text_events.size() == 1, "IME composition consumes Enter");
@@ -159,19 +163,73 @@ extern "C" bool tk_test_text_input() noexcept
   input.record_typed_character(window, L'\t');
   check(input.text_events.size() == 1 && input.text_events.front().key == Key::Tab, "Tab queues exactly one edit event");
   state = {};
-  state.current.value = "ab";
+  value = "ab";
   state.current.caret = 1;
   for (auto event : input.text_events)
-    edit(state, event, window, false, 0);
-  check(state.current.value == "ab" && state.current.anchor == 0, "disabled Tab leaves the selection intact");
+    edit(state, value, event, window, false, 0);
+  check(value == "ab" && state.current.anchor == 0, "disabled Tab leaves the selection intact");
   for (auto event : input.text_events)
-    edit(state, event, window, false, 2);
-  check(state.current.value == "  b" && state.current.caret == 2, "Tab replaces the selection with the configured spaces");
-  edit(state, { .key = Key::Z }, nullptr, false, 2);
-  check(state.current.value == "ab" && state.current.caret == 1 && state.current.anchor == 0, "Tab expansion is undoable");
+    edit(state, value, event, window, false, 2);
+  check(value == "  b" && state.current.caret == 2, "Tab replaces the selection with the configured spaces");
+  edit(state, value, { .key = Key::Z }, nullptr, false, 2);
+  check(value == "ab" && state.current.caret == 1 && state.current.anchor == 0, "Tab expansion is undoable");
+  state.current.styles.set({ 0, 1 }, FontStyle::bold);
+  state.set_styles({});
+  check(state.undo_text_bytes() == 0, "style-only edits store no text");
+  state.restore(value, false);
+  check(value == "ab" && state.current.styles.ranges().size() == 1, "style-only undo leaves the buffer intact");
+  state.restore(value, true);
+  check(value == "ab" && state.current.styles.ranges().empty(), "style-only redo leaves the buffer intact");
   input.blur_text_input();
   input.update();
   return passed;
+}
+
+extern "C" bool tk_benchmark_text_input() noexcept
+{
+  using Clock = std::chrono::steady_clock;
+  constexpr auto buffer_size = 4u * 1024u * 1024u;
+  constexpr auto edits       = 128u;
+  constexpr auto history_cap = 64u;
+  auto snapshot_value        = std::string(buffer_size, 'a');
+  auto snapshot_ms           = 0.0;
+  auto snapshot_bytes        = size_t{};
+  snapshot_value.reserve(buffer_size + edits);
+  {
+    auto history = std::deque<std::string>{};
+    auto start   = Clock::now();
+    for (auto i = 0u; i < edits; ++i)
+    {
+      if (history.size() == history_cap) history.pop_front();
+      history.push_back(snapshot_value);
+      snapshot_value.push_back('b');
+    }
+    snapshot_ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+    for (auto const& snapshot : history) snapshot_bytes += snapshot.size();
+  }
+
+  auto value = std::string(buffer_size, 'a');
+  auto state = EditState{};
+  value.reserve(buffer_size + edits);
+  auto start = Clock::now();
+  for (auto i = 0u; i < edits; ++i)
+  {
+    auto end = static_cast<uint>(value.size());
+    state.replace(value, end, end, "b");
+  }
+  auto delta_ms    = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+  auto delta_bytes = state.undo_text_bytes();
+  std::printf("4 MiB buffer, %u single-byte appends, %u undo entries\n", edits, history_cap);
+  std::printf("Full snapshots: %.3f ms, %zu bytes of undo text\n", snapshot_ms, snapshot_bytes);
+  std::printf("Edit deltas:    %.3f ms, %zu bytes of undo text\n", delta_ms, delta_bytes);
+
+  if (value != snapshot_value || delta_bytes != history_cap) return false;
+  for (auto i = 0u; i <= history_cap; ++i)
+    state.restore(value, false);
+  if (value.size() != buffer_size + edits - history_cap) return false;
+  for (auto i = 0u; i < history_cap; ++i)
+    state.restore(value, true);
+  return value == snapshot_value;
 }
 
 }
