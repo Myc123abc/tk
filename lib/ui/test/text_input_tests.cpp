@@ -39,6 +39,12 @@ extern "C" bool tk_test_text_input() noexcept
   constexpr auto size = 18.f;
   auto config = TextConfig{};
 
+  auto descenders = std::string{ "gyp" };
+  auto input_line = make_input_line_layout(descenders, { 0, 1, 2, 3 }, size, config, {});
+  auto area_line  = make_area_layout(descenders, size, config, {});
+  check(input_line.height > size && input_line.height == area_line.rows.front().height,
+    "single-line selection uses the font line height, including descenders");
+
   auto hard = make_area_layout("a\r\nb\n\n", size, config, {});
   check(hard.rows.size() == 4 && hard.paragraphs.size() == 4, "CRLF, blank line and trailing newline");
   if (hard.rows.size() != 4 || hard.paragraphs.size() != 4) return false;

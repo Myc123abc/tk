@@ -88,6 +88,8 @@ void TextParseResult::limit_length(std::string_view text, float len) noexcept
       auto const wrapped_glyph_pos = break_end > line_begin ? break_glyph_pos : previous_glyph_pos;
 
       max_line_length = std::max(max_line_length, wrapped_length);
+      if (direction == TextDirection::horizontal)
+        horizontal_wrap_ends.push_back(wrapped_length);
       ++line_count;
       auto next_line_pos = direction == TextDirection::horizontal
         ? float2{ 0.f, static_cast<float>(line_count - 1) * extent.y }

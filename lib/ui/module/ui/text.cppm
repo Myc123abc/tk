@@ -158,6 +158,14 @@ auto text(StringID name, StringLiteral text, float2 pos, float size, Color color
 auto text(StringLiteral text, float size, TextConfig const& cfg = {}) noexcept -> TextResult;
 auto text(StringLiteral text, float size, TextConfig const& cfg, std::span<TextStyleRange const> styles) noexcept -> TextResult;
 
+struct TextInputOptions
+{
+  // Symmetric insets in UI units. Each axis is clamped to [0, extent / 4].
+  float2 padding{ 4.f, 3.f };
+  // Font sizes per mouse-wheel detent in text_area(). Zero disables wheel scrolling.
+  float  wheel_scroll_speed{ 3.f };
+};
+
 struct TextInputResult
 {
   bool is_actived{}; // The field has keyboard focus.
@@ -168,6 +176,8 @@ struct TextInputResult
   std::optional<Rect> selection;
   // UTF-8 byte range for the last active field's selection. x is inclusive, y exclusive.
   std::optional<uint2> selection_bytes;
+  // Visible selection rectangles for text_area(), one per selected line.
+  std::vector<Rect>    selection_lines;
 
   // Preserve the value-changed check for existing callers.
   operator bool() const noexcept { return changed; }
@@ -188,12 +198,19 @@ struct TextInputResult
  * Inserted text inherits the style immediately
  * before the edit, or cfg.style at the start. Replacing the ranges on the last
  * active field without changing its text creates an undo step.
+ * @param options Field padding. The wheel scroll setting applies to text_area().
  * @return Focus, hover, and change status, plus optional visible caret and
  * selection bounds in UI coordinates. Conversion to bool reports whether the
  * value or style ranges changed.
  */
 auto text_input(float2 pos, float2 extent, float size, Color color, std::string& value, TextConfig const& cfg = {},
-  std::optional<std::reference_wrapper<TextStyleRanges>> styles = {}) noexcept -> TextInputResult;
+  std::optional<std::reference_wrapper<TextStyleRanges>> styles = {}, TextInputOptions const& options = {}) noexcept -> TextInputResult;
+
+// Edit multiline UTF-8 text. Enter inserts a newline and Escape releases focus.
+// Soft wrapping uses the field width. Set wrap to false for horizontal scrolling.
+// Draw the caret and selection_lines from the result to style the editor.
+auto text_area(float2 pos, float2 extent, float size, Color color, std::string& value, TextConfig const& cfg = {},
+  std::optional<std::reference_wrapper<TextStyleRanges>> styles = {}, bool wrap = true, TextInputOptions const& options = {}) noexcept -> TextInputResult;
 
 /**
  * Get bounding rectangle of the text in specific size.

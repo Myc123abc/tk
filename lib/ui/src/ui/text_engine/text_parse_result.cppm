@@ -26,6 +26,8 @@ struct TextParseResult
   std::vector<float2>           offsets;
   std::vector<uint>             clusters;
   std::vector<GlyphOrientation> orientations;
+  // End positions lost when horizontal advances are replaced by line jumps.
+  std::vector<float>            horizontal_wrap_ends;
   float2                        extent;
   float                         ascender{};
   TextDirection                 direction{};
