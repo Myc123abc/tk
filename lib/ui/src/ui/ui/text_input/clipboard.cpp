@@ -107,9 +107,8 @@ auto read_clipboard_text(HGLOBAL memory) -> std::string
   return value;
 }
 
-// TODO: tab non-work, is better to conert tab to whitespace? and user can setting the space num
 
-auto normalize_pasted_text(std::string_view value, bool multiline) -> std::string
+auto normalize_pasted_text(std::string_view value, bool multiline, uint tab_spaces) -> std::string
 {
   auto text = std::string{};
   for (auto i = 0u; i < value.size();)
@@ -120,14 +119,14 @@ auto normalize_pasted_text(std::string_view value, bool multiline) -> std::strin
     if (cp.codepoint == '\r' || cp.codepoint == '\n' || cp.codepoint == 0x2028 || cp.codepoint == 0x2029)
       text.push_back(multiline ? '\n' : ' ');
     else if (cp.codepoint == '\t')
-      text.push_back(' ');
+      text.append(tab_spaces, ' ');
     else if (cp.codepoint >= 0x20 && (cp.codepoint < 0x7f || cp.codepoint > 0x9f))
       append_codepoint(text, cp.codepoint);
   }
   return text;
 }
 
-auto paste_text(HWND window, bool multiline) -> std::string
+auto paste_text(HWND window, bool multiline, uint tab_spaces) -> std::string
 {
   if (!OpenClipboard(window))
   {
@@ -144,7 +143,7 @@ auto paste_text(HWND window, bool multiline) -> std::string
       warn_clipboard_error("paste", "GetClipboardData", GetLastError());
   }
   if (!CloseClipboard()) warn_clipboard_error("paste", "CloseClipboard", GetLastError());
-  return normalize_pasted_text(value, multiline);
+  return normalize_pasted_text(value, multiline, tab_spaces);
 }
 
 }

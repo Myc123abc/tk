@@ -186,7 +186,7 @@ auto word_target(std::string_view value, std::span<uint const> words, uint caret
   return 0;
 }
 
-void edit(EditState& state, InputSystem::TextEvent event, HWND window, bool multiline)
+void edit(EditState& state, InputSystem::TextEvent event, HWND window, bool multiline, uint tab_spaces)
 {
   auto&       [value, caret, anchor, _] = state.current;
   auto const& offsets                   = state.grapheme_offsets();
@@ -226,6 +226,10 @@ void edit(EditState& state, InputSystem::TextEvent event, HWND window, bool mult
   case Key::Return:
     state.replace(first, last, "\n");
     break;
+  case Key::Tab:
+    if (tab_spaces && !event.control && !event.shift)
+      state.replace(first, last, std::string(tab_spaces, ' '));
+    break;
   case Key::Left:
     move(!event.control && !event.shift && first != last ? first : adjacent_stop(false));
     break;
@@ -242,8 +246,29 @@ void edit(EditState& state, InputSystem::TextEvent event, HWND window, bool mult
     state.replace(first != last ? first : adjacent_stop(false), last, {});
     break;
   case Key::Delete:
-    state.replace(first, first != last ? last : adjacent_stop(true), {});
+  {
+    auto end = last;
+    if (first == last)
+    {
+      end = next;
+      if (event.control && at + 1 != offsets.end())
+      {
+        auto stop = at;
+        while (stop + 1 != offsets.end() && u_isUWhiteSpace(next_codepoint(value, *stop).codepoint))
+          ++stop;
+        if (stop != at)
+          end = *stop;
+        else
+        {
+          auto const& words    = state.word_offsets();
+          auto        boundary = std::upper_bound(words.begin(), words.end(), caret);
+          end = boundary == words.end() ? offsets.back() : *boundary;
+        }
+      }
+    }
+    state.replace(first, end, {});
     break;
+  }
   case Key::A:
     anchor = 0;
     caret  = offsets.back();
@@ -255,7 +280,7 @@ void edit(EditState& state, InputSystem::TextEvent event, HWND window, bool mult
       state.replace(first, last, {});
     break;
   case Key::V:
-    if (auto pasted = paste_text(window, multiline); !pasted.empty()) state.replace(first, last, pasted);
+    if (auto pasted = paste_text(window, multiline, tab_spaces); !pasted.empty()) state.replace(first, last, pasted);
     break;
   case Key::Z:
     state.restore(event.shift);

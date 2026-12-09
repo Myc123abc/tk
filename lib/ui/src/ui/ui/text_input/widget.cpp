@@ -182,7 +182,7 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
         }
         else
         {
-          edit(state, event, handle, multiline);
+          edit(state, event, handle, multiline, options.tab_spaces);
           area.reset();
           state.caret_row.reset();
           state.preferred_x.reset();

@@ -164,6 +164,8 @@ struct TextInputOptions
   float2 padding{ 4.f, 3.f };
   // Font sizes per mouse-wheel detent in text_area(). Zero disables wheel scrolling.
   float  wheel_scroll_speed{ 3.f };
+  // Spaces per typed or pasted tab. Zero ignores Tab and strips pasted tabs.
+  uint   tab_spaces{ 4 };
 };
 
 struct TextInputResult
@@ -198,7 +200,7 @@ struct TextInputResult
  * Inserted text inherits the style immediately
  * before the edit, or cfg.style at the start. Replacing the ranges on the last
  * active field without changing its text creates an undo step.
- * @param options Field padding. The wheel scroll setting applies to text_area().
+ * @param options Field padding and tab expansion. Wheel speed applies to text_area().
  * @return Focus, hover, and change status, plus optional visible caret and
  * selection bounds in UI coordinates. Conversion to bool reports whether the
  * value or style ranges changed.

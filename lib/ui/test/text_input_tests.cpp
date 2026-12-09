@@ -102,22 +102,43 @@ extern "C" bool tk_test_text_input() noexcept
   auto const original_styles = state.current.styles;
   state.current.anchor = 1;
   state.current.caret = 4;
-  edit(state, { .key = Key::Return }, nullptr, true);
+  edit(state, { .key = Key::Return }, nullptr, true, 4);
   check(state.current.value == "a\nd" && state.current.caret == 2 && state.current.anchor == 2 &&
     state.current.styles.ranges().size() == 1 && state.current.styles.ranges()[0].end == 3, "Enter replaces a cross-line selection and updates styles");
-  edit(state, { .key = Key::Z }, nullptr, true);
+  edit(state, { .key = Key::Z }, nullptr, true, 4);
   check(state.current.value == "ab\ncd" && state.current.styles == original_styles &&
     state.current.anchor == 1 && state.current.caret == 4, "undo restores selection, text and styles");
-  edit(state, { .key = Key::Y }, nullptr, true);
+  edit(state, { .key = Key::Y }, nullptr, true, 4);
   check(state.current.value == "a\nd", "redo restores the newline edit");
-  edit(state, { .key = Key::Backspace }, nullptr, true);
+  edit(state, { .key = Key::Backspace }, nullptr, true, 4);
   check(state.current.value == "ad", "Backspace joins hard lines");
+
+  state = {};
+  state.current.value = "hello   world";
+  state.current.caret = state.current.anchor = 5;
+  edit(state, { .key = Key::Right, .control = true }, nullptr, false, 4);
+  check(state.current.caret == 13, "Ctrl+Right moves across whitespace and the next word");
+  edit(state, { .key = Key::Left, .control = true }, nullptr, false, 4);
+  check(state.current.caret == 8, "Ctrl+Left moves to the start of the word");
+  edit(state, { .key = Key::Backspace, .control = true }, nullptr, false, 4);
+  check(state.current.value == "world", "Ctrl+Backspace deletes the preceding space and word together");
+  edit(state, { .key = Key::Z }, nullptr, false, 4);
+  state.current.caret = state.current.anchor = 5;
+  edit(state, { .key = Key::Delete, .control = true }, nullptr, false, 4);
+  check(state.current.value == "helloworld" && state.current.caret == 5, "Ctrl+Delete stops after whitespace");
+  edit(state, { .key = Key::Delete, .control = true }, nullptr, false, 4);
+  check(state.current.value == "hello", "Ctrl+Delete removes the remaining word from inside it");
+  state.current.value = "a\n  b";
+  state.current.caret = state.current.anchor = 1;
+  edit(state, { .key = Key::Delete, .control = true }, nullptr, true, 4);
+  check(state.current.value == "ab", "Ctrl+Delete removes multiline whitespace without deleting the next word");
 
   auto unicode = make_area_layout("é\n日本", size, config, {});
   check(unicode.rows.size() == 2 && unicode.rows[0].stops.size() == 2 && unicode.rows[0].stops.back().byte == 3 &&
     unicode.rows[1].stops.back().byte == 10, "UTF-8 caret stops preserve combining clusters and Japanese byte offsets");
-  check(normalize_pasted_text("a\r\nb\rc\nd\t", true) == "a\nb\nc\nd " &&
-    normalize_pasted_text("a\r\nb\rc\nd\t", false) == "a b c d ", "multiline and single-line paste normalization");
+  check(normalize_pasted_text("a\r\nb\rc\nd\t", true, 4) == "a\nb\nc\nd    " &&
+    normalize_pasted_text("a\r\nb\rc\nd\t", false, 2) == "a b c d  " &&
+    normalize_pasted_text("a\tb", false, 0) == "ab", "paste normalizes line endings and expands tabs");
 
   auto& input = g_input_sys;
   auto const window = GetDesktopWindow();
@@ -127,12 +148,27 @@ extern "C" bool tk_test_text_input() noexcept
   check(input.text_events.size() == 1 && input.text_events.front().key == Key::Return, "Enter queues exactly one edit event");
   state = {};
   for (auto event : input.text_events)
-    edit(state, event, window, true);
+    edit(state, event, window, true, 4);
   check(state.current.value == "\n" && state.current.caret == 1, "queued Enter creates one newline and advances the caret");
   input.ime_composing = true;
   input.record_text_input_command(window, Key::Return, false, false);
   check(input.text_events.size() == 1, "IME composition consumes Enter");
   input.ime_composing = false;
+  input.update();
+  input.record_text_input_command(window, Key::Tab, false, false);
+  input.record_typed_character(window, L'\t');
+  check(input.text_events.size() == 1 && input.text_events.front().key == Key::Tab, "Tab queues exactly one edit event");
+  state = {};
+  state.current.value = "ab";
+  state.current.caret = 1;
+  for (auto event : input.text_events)
+    edit(state, event, window, false, 0);
+  check(state.current.value == "ab" && state.current.anchor == 0, "disabled Tab leaves the selection intact");
+  for (auto event : input.text_events)
+    edit(state, event, window, false, 2);
+  check(state.current.value == "  b" && state.current.caret == 2, "Tab replaces the selection with the configured spaces");
+  edit(state, { .key = Key::Z }, nullptr, false, 2);
+  check(state.current.value == "ab" && state.current.caret == 1 && state.current.anchor == 0, "Tab expansion is undoable");
   input.blur_text_input();
   input.update();
   return passed;

@@ -90,7 +90,7 @@ void InputSystem::record_text_input_command(HWND window, Key key, bool shift, bo
     if (!control) return;
     break;
   case Key::Left: case Key::Right: case Key::Up: case Key::Down: case Key::Home: case Key::End:
-  case Key::Backspace: case Key::Delete: case Key::Return: case Key::Escape:
+  case Key::Backspace: case Key::Delete: case Key::Return: case Key::Escape: case Key::Tab:
     break;
   default:
     return;

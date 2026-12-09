@@ -94,10 +94,10 @@ struct AreaLayout
   auto row_for(uint byte, std::optional<size_t> hint) const noexcept -> size_t;
 };
 
-auto normalize_pasted_text(std::string_view value, bool multiline) -> std::string;
+auto normalize_pasted_text(std::string_view value, bool multiline, uint tab_spaces) -> std::string;
 auto copy_text(HWND window, std::string_view selected) -> bool;
-auto paste_text(HWND window, bool multiline) -> std::string;
-void edit(EditState& state, InputSystem::TextEvent event, HWND window, bool multiline);
+auto paste_text(HWND window, bool multiline, uint tab_spaces) -> std::string;
+void edit(EditState& state, InputSystem::TextEvent event, HWND window, bool multiline, uint tab_spaces);
 
 struct InputLineLayout
 {
