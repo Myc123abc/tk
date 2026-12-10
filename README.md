@@ -9,8 +9,8 @@ Is still in the early stages of development.
 
 ## TODO
 - [ ] Add more controls to the UI framework.
-- [ ] Add MSDF glyph cache files generation and preloading.
-- [ ] Add IME support.
+- [x] Add MSDF glyph cache files generation and preloading.
+- [x] Add IME support.
 - [ ] Add audio processing.
 - [ ] Implement an audio player for testing.
 - [ ] Add video processing.

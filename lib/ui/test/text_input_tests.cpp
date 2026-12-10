@@ -16,6 +16,7 @@ import :ui.text_input;
 import tk.ui.input_system;
 import tk.ui.text.engine;
 import tk.ui.text.parse_result;
+import tk.unicode;
 
 namespace tk::ui {
 
@@ -74,6 +75,10 @@ extern "C" bool tk_test_text_input() noexcept
   auto const wrap_selection = area_selection_rects(wrapped, { 0, boundary + 1 }, {}, { 0, 0, 200, wrapped.extent.y }, 6.f);
   check(wrap_selection.size() == 2 && wrap_selection.front().right == wrapped.rows[0].stops.back().x,
     "soft-wrapped selection has no newline marker");
+  auto underline = area_selection_rects(wrapped, { 0, boundary + 1 }, {},
+    { 0, 0, 200, wrapped.rows[1].top + wrapped.rows[1].height - 2.f }, 6.f, 1.f);
+  check(underline.size() == 1 && underline.front().bottom == wrapped.rows[0].height &&
+    underline.front().top == underline.front().bottom - 1.f, "clipping hides the offscreen preedit underline without moving it");
 
   auto state = EditState{};
   auto value = std::string{};
@@ -144,6 +149,8 @@ extern "C" bool tk_test_text_input() noexcept
     normalize_pasted_text("a\tb", false, 0) == "ab", "paste normalizes line endings and expands tabs");
 
   auto& input = g_input_sys;
+  check(to_string(L"", 0).empty() && to_string(L"\u65e5\U00020bb7", 0) == "日𠮷",
+    "IME conversion handles an empty caret prefix and a supplementary character");
   auto const window = GetDesktopWindow();
   input.text_focus_window = window;
   input.record_text_input_command(window, Key::Return, false, false);
@@ -159,6 +166,20 @@ extern "C" bool tk_test_text_input() noexcept
   check(input.text_events.size() == 1, "IME composition consumes Enter");
   input.ime_composing = false;
   input.update();
+  state = {};
+  value = "abc";
+  state.current.caret = 2;
+  state.current.anchor = 1;
+  state.current.styles.set({ 0, 2 }, FontStyle::bold);
+  edit(state, value, { .ime_commit = "日本𠮷" }, window, false, 4);
+  check(value == "a日本𠮷c" && state.current.caret == 11 && state.current.anchor == 11,
+    "an IME result replaces the selection as one UTF-8 edit");
+  edit(state, value, { .key = Key::Z }, window, false, 4);
+  check(value == "abc" && state.current.caret == 2 && state.current.anchor == 1 &&
+    state.current.styles.ranges().size() == 1 &&
+    state.current.styles.ranges().front().end == 2, "one undo restores the IME replacement and its selection and styling");
+  edit(state, value, { .key = Key::Y }, window, false, 4);
+  check(value == "a日本𠮷c", "one redo reapplies the full IME result");
   input.record_text_input_command(window, Key::Tab, false, false);
   input.record_typed_character(window, L'\t');
   check(input.text_events.size() == 1 && input.text_events.front().key == Key::Tab, "Tab queues exactly one edit event");

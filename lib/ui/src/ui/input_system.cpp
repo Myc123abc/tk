@@ -3,7 +3,13 @@ module;
 #include <windows.h>
 #include <imm.h>
 
+#include <algorithm>
+#include <string>
+#include <string_view>
+
 module tk.ui.input_system;
+
+import tk.unicode;
 
 namespace {
 
@@ -15,6 +21,15 @@ auto is_mouse_button(tk::ui::Key key) noexcept -> bool
          key == Mouse_Middle_Button ||
          key == Mouse_X1_Button     ||
          key == Mouse_X2_Button;
+}
+
+auto read_ime_string(HIMC ime, DWORD kind) -> std::optional<std::wstring>
+{
+  auto const bytes = ImmGetCompositionStringW(ime, kind, nullptr, 0);
+  if (bytes < 0) return {};
+  auto text = std::wstring(bytes / sizeof(wchar_t), L'\0');
+  if (bytes && ImmGetCompositionStringW(ime, kind, text.data(), bytes) != bytes) return {};
+  return text;
 }
 
 }
@@ -119,7 +134,9 @@ void InputSystem::update_ime_position(int2 composition, int2 candidate) noexcept
 
 void InputSystem::ime_language_changed(HWND window) noexcept
 {
-  if (window == text_focus_window) _positioned_ime_layout = {};
+  if (window != text_focus_window) return;
+  end_ime_composition(window);
+  apply_ime_position();
 }
 
 void InputSystem::start_ime_composition(HWND window) noexcept
@@ -127,8 +144,65 @@ void InputSystem::start_ime_composition(HWND window) noexcept
   if (window != text_focus_window) return;
 
   ime_composing = true;
+  ime_preedit.clear();
+  ime_caret     = 1;
   // Refresh a new IME when composition starts so the mode indicator can appear on switch.
   if (_positioned_ime_layout != GetKeyboardLayout(0)) apply_ime_position();
+}
+
+void InputSystem::end_ime_composition(HWND window) noexcept
+{
+  if (window != text_focus_window) return;
+  ime_composing = false;
+  ime_preedit.clear();
+  ime_caret     = 0;
+}
+
+auto InputSystem::update_ime_composition(HWND window, LPARAM flags) noexcept -> bool
+{
+  if (window != text_focus_window) return false;
+  if (!flags)
+  {
+    end_ime_composition(window);
+    return true;
+  }
+
+  auto const ime = ImmGetContext(window);
+  if (!ime) return false;
+
+  // A result and the next preedit can arrive in the same message.
+  // Let Windows replace invalid UTF-16 from an IME with U+FFFD.
+  constexpr DWORD conversion_flags = 0;
+  auto handled = true;
+  if (flags & GCS_RESULTSTR)
+  {
+    ime_preedit.clear();
+    ime_caret = 0;
+    if (auto result = read_ime_string(ime, GCS_RESULTSTR))
+    {
+      if (!result->empty())
+      {
+        if (text_event_window != window) text_events.clear();
+        text_event_window = window;
+        text_events.push_back({ .ime_commit = to_string(*result, conversion_flags) });
+      }
+    }
+    else
+      handled = false;
+  }
+  if (flags & (GCS_COMPSTR | GCS_CURSORPOS))
+    if (auto text = read_ime_string(ime, GCS_COMPSTR))
+    {
+      ime_composing = true;
+      auto cursor = ImmGetCompositionStringW(ime, GCS_CURSORPOS, nullptr, 0);
+      auto units  = cursor < 0 ? text->size() : std::min<size_t>(cursor, text->size());
+      if (units < text->size() && (*text)[units] >= 0xdc00 && (*text)[units] <= 0xdfff && units)
+        --units;
+      ime_preedit = to_string(*text, conversion_flags);
+      ime_caret   = static_cast<uint>(to_string(std::wstring_view{ *text }.substr(0, units), conversion_flags).size());
+    }
+  ImmReleaseContext(window, ime);
+  return handled;
 }
 
 void InputSystem::apply_ime_position() noexcept
@@ -155,10 +229,10 @@ void InputSystem::blur_text_input() noexcept
   auto const window = text_focus_window;
   auto const cancel = ime_composing;
 
+  end_ime_composition(window);
   text_focus_window      = {};
   text_focus_id          = {};
   text_focus_seen        = false;
-  ime_composing          = false;
   _high_surrogate        = {};
   _positioned_ime_layout = {};
   _ime_position.reset();

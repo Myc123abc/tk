@@ -3,6 +3,7 @@ module;
 #include <array>
 #include <bitset>
 #include <optional>
+#include <string>
 #include <vector>
 #include <windows.h>
 
@@ -36,10 +37,11 @@ public:
 
   struct TextEvent
   {
-    Key  key{};
-    uint codepoint{};
-    bool shift{};
-    bool control{};
+    Key         key{};
+    uint        codepoint{};
+    bool        shift{};
+    bool        control{};
+    std::string ime_commit;
   };
 
   void record_typed_character(HWND window, wchar_t unit) noexcept;
@@ -52,11 +54,15 @@ public:
   void update_ime_position(int2 composition, int2 candidate) noexcept;
   void ime_language_changed(HWND window) noexcept;
   void start_ime_composition(HWND window) noexcept;
+  void end_ime_composition(HWND window) noexcept;
+  auto update_ime_composition(HWND window, LPARAM flags) noexcept -> bool;
 
   HWND                   text_focus_window{};
   size_t                 text_focus_id{};
   bool                   text_focus_seen{};
   bool                   ime_composing{};
+  std::string            ime_preedit;
+  uint                   ime_caret{};
   HWND                   text_click_window{};
   int2                   text_click_pos{};
   size_t                 text_click_event_offset{};

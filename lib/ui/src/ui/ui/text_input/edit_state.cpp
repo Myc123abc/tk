@@ -47,7 +47,7 @@ void EditState::replace(std::string& value, uint first, uint last, std::string_v
   invalidate_offsets();
   current.caret = current.anchor = first + static_cast<uint>(replacement.size());
   if (!current.styles.ranges().empty())
-    replace_styles(value, first, last, current.caret);
+    current.styles = styles_after_replace(current.styles, grapheme_offsets(value), first, last, current.caret);
   save(_undo, std::move(delta));
 }
 
@@ -83,10 +83,9 @@ auto EditState::undo_text_bytes() const noexcept -> size_t
   return bytes;
 }
 
-void EditState::replace_styles(std::string_view value, uint first, uint last, uint inserted_end)
+auto styles_after_replace(TextStyleRanges const& current, std::span<uint const> offsets, uint first, uint last, uint inserted_end) -> TextStyleRanges
 {
   auto        styles  = std::vector<TextStyleRange>{};
-  auto const& offsets = grapheme_offsets(value);
   auto        append  = [&](size_t begin, size_t end, FontStyle style)
   {
     if (begin >= end) return;
@@ -100,18 +99,18 @@ void EditState::replace_styles(std::string_view value, uint first, uint last, ui
       styles.push_back({ begin, end, style });
   };
   auto inherited = std::optional<FontStyle>{};
-  for (auto const& range : current.styles.ranges())
+  for (auto const& range : current.ranges())
   {
     if (range.begin >= first) break;
     append(range.begin, std::min<size_t>(range.end, first), range.style);
     if (range.end >= first) inherited = range.style;
   }
   if (inherited) append(first, inserted_end, *inherited);
-  for (auto const& range : current.styles.ranges())
+  for (auto const& range : current.ranges())
     if (range.end > last)
       append(inserted_end + (std::max<size_t>(range.begin, last) - last),
         inserted_end + (range.end - last), range.style);
-  current.styles = TextStyleRanges{ std::move(styles) };
+  return TextStyleRanges{ std::move(styles) };
 }
 
 void EditState::invalidate_offsets() noexcept
@@ -203,7 +202,7 @@ auto word_target(std::string_view value, std::span<uint const> words, uint caret
   return 0;
 }
 
-void edit(EditState& state, std::string& value, InputSystem::TextEvent event, HWND window, bool multiline, uint tab_spaces)
+void edit(EditState& state, std::string& value, InputSystem::TextEvent const& event, HWND window, bool multiline, uint tab_spaces)
 {
   auto&       [caret, anchor, styles] = state.current;
   auto const& offsets                 = state.grapheme_offsets(value);
@@ -227,6 +226,12 @@ void edit(EditState& state, std::string& value, InputSystem::TextEvent event, HW
     caret = position;
     if (!event.shift) anchor = caret;
   };
+
+  if (!event.ime_commit.empty())
+  {
+    state.replace(value, first, last, event.ime_commit);
+    return;
+  }
 
   // process the typed character
   if (event.codepoint)

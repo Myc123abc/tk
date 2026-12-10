@@ -84,7 +84,7 @@ auto stop_x(AreaRow const& row, uint byte) noexcept -> float
   return stop != row.stops.end() ? stop->x : row.stops.back().x;
 }
 
-auto area_selection_rects(AreaLayout const& layout, uint2 selection, float2 origin, Rect clip, float newline_width) -> std::vector<Rect>
+auto area_selection_rects(AreaLayout const& layout, uint2 selection, float2 origin, Rect clip, float newline_width, float underline) -> std::vector<Rect>
 {
   auto rectangles = std::vector<Rect>{};
   for (auto i = layout.row_at(clip.top - origin.y); i < layout.rows.size(); ++i)
@@ -100,7 +100,8 @@ auto area_selection_rects(AreaLayout const& layout, uint2 selection, float2 orig
     auto first_x = origin.x + stop_x(row, std::max(selection.x, begin));
     auto last_x  = origin.x + stop_x(row, std::min(selection.y, end));
     if (selects_newline) last_x += newline_width;
-    auto rect = intersect(clip, { std::min(first_x, last_x), y, std::max(first_x, last_x), y + row.height });
+    auto bottom = y + row.height;
+    auto rect   = intersect(clip, { std::min(first_x, last_x), underline > 0.f ? std::max(y, bottom - underline) : y, std::max(first_x, last_x), bottom });
     if (!rect.empty()) rectangles.push_back(rect);
   }
   return rectangles;
@@ -206,7 +207,7 @@ auto make_area_layout(std::string_view value, float size, TextConfig const& cfg,
   return layout;
 }
 
-void move_area_caret(EditState& state, std::string_view value, InputSystem::TextEvent event, AreaLayout const& layout)
+void move_area_caret(EditState& state, std::string_view value, InputSystem::TextEvent const& event, AreaLayout const& layout)
 {
   auto&       caret   = state.current.caret;
   auto const& offsets = state.grapheme_offsets(value);

@@ -2,6 +2,7 @@ module;
 
 #include <shellscalingapi.h>
 #include <windowsx.h>
+#include <imm.h>
 
 #include <algorithm>
 #include <cassert>
@@ -367,17 +368,32 @@ LRESULT CALLBACK WindowManager::wnd_proc(HWND handle, UINT msg, WPARAM w_param, 
     if (w_param <= 0x10ffff) g_input_sys.queue_text_codepoint(handle, static_cast<uint>(w_param));
     return 0;
 
-  // TODO: Render IME preedit inline with text_input styling and an underlined composition range.
-  // Read the composition text and caret from WM_IME_COMPOSITION, keep native candidates,
-  // queue glyphs during composition, and apply the committed text as one undoable edit.
-  // Let the default Unicode window procedure display preedit and forward
-  // WM_IME_CHAR as WM_CHAR, so committed text is queued only once.
+  case WM_IME_SETCONTEXT:
+    // The widget draws the preedit. Keep the default candidate and status UI.
+    l_param &= ~static_cast<LPARAM>(ISC_SHOWUICOMPOSITIONWINDOW);
+    break;
+
   case WM_IME_STARTCOMPOSITION:
-    g_input_sys.start_ime_composition(handle);
+    if (g_input_sys.text_focus_window == handle)
+    {
+      g_input_sys.start_ime_composition(handle);
+      return 0;
+    }
+    break;
+
+  case WM_IME_COMPOSITION:
+    // The widget owns the preedit and queues the result as one edit. The default
+    // procedure still handles notifications and standalone WM_IME_CHAR messages.
+    if (g_input_sys.update_ime_composition(handle, l_param))
+      return 0;
     break;
 
   case WM_IME_ENDCOMPOSITION:
-    if (g_input_sys.text_focus_window == handle) g_input_sys.ime_composing = false;
+    if (g_input_sys.text_focus_window == handle)
+    {
+      g_input_sys.end_ime_composition(handle);
+      return 0;
+    }
     break;
 
   case WM_INPUTLANGCHANGE:

@@ -59,7 +59,6 @@ private:
     Selection   previous;
   };
 
-  void replace_styles(std::string_view value, uint first, uint last, uint inserted_end);
   void invalidate_offsets() noexcept;
   static void save(std::deque<EditDelta>& history, EditDelta delta);
 
@@ -103,7 +102,8 @@ struct AreaLayout
 auto normalize_pasted_text(std::string_view value, bool multiline, uint tab_spaces) -> std::string;
 auto copy_text(HWND window, std::string_view selected) -> bool;
 auto paste_text(HWND window, bool multiline, uint tab_spaces) -> std::string;
-void edit(EditState& state, std::string& value, InputSystem::TextEvent event, HWND window, bool multiline, uint tab_spaces);
+auto styles_after_replace(TextStyleRanges const& current, std::span<uint const> offsets, uint first, uint last, uint inserted_end) -> TextStyleRanges;
+void edit(EditState& state, std::string& value, InputSystem::TextEvent const& event, HWND window, bool multiline, uint tab_spaces);
 
 struct InputLineLayout
 {
@@ -114,8 +114,8 @@ struct InputLineLayout
 auto make_input_line_layout(std::string const& value, std::vector<uint> const& offsets, float size, TextConfig const& cfg, std::span<TextStyleRange const> styles) noexcept -> InputLineLayout;
 auto nearest_stop(AreaRow const& row, float x) noexcept -> AreaStop;
 auto stop_x(AreaRow const& row, uint byte) noexcept -> float;
-auto area_selection_rects(AreaLayout const& layout, uint2 selection, float2 origin, Rect clip, float newline_width) -> std::vector<Rect>;
+auto area_selection_rects(AreaLayout const& layout, uint2 selection, float2 origin, Rect clip, float newline_width, float underline = 0.f) -> std::vector<Rect>;
 auto make_area_layout(std::string_view value, float size, TextConfig const& cfg, std::span<TextStyleRange const> styles) noexcept -> AreaLayout;
-void move_area_caret(EditState& state, std::string_view value, InputSystem::TextEvent event, AreaLayout const& layout);
+void move_area_caret(EditState& state, std::string_view value, InputSystem::TextEvent const& event, AreaLayout const& layout);
 
 }

@@ -11,15 +11,15 @@ import tk.error_handling;
 
 export namespace tk {
 
-inline auto to_string(std::wstring_view wstr) noexcept
+inline auto to_string(std::wstring_view wstr, DWORD flags = WC_ERR_INVALID_CHARS) noexcept -> std::string
 {
-  auto size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
-    wstr.data(), wstr.size(), nullptr, 0, nullptr, nullptr);
+  if (wstr.empty()) return {};
+  auto const units = static_cast<int>(wstr.size());
+  auto const size = WideCharToMultiByte(CP_UTF8, flags, wstr.data(), units, nullptr, 0, nullptr, nullptr);
   err_if(!size, "Failed to convert wstring to string");
   
   auto str = std::string(size, 0);
-  WideCharToMultiByte(CP_UTF8, 0,
-    wstr.data(), wstr.size(), str.data(), size, nullptr, nullptr);
+  WideCharToMultiByte(CP_UTF8, flags, wstr.data(), units, str.data(), size, nullptr, nullptr);
   return str;
 }
 
