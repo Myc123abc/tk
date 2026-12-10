@@ -613,12 +613,17 @@ auto UIContext::register_widget(Rect rect, bool blocks_window_move) noexcept -> 
   err_if(has_custom_transform(), "widgets cannot be used inside transform_beg()/transform_end()");
   register_item(rect);
 
-  auto const scale  = _wnd->scale();
-  auto const origin = get_render_pos() * scale - _wnd->content_pos();
-  auto const hit    = widget_hit_rect(rect * scale + origin);
+  auto const hit = widget_client_rect(rect);
   if (blocks_window_move && !hit.empty())
     _wnd->add_move_invalid_area(hit);
   return hit;
+}
+
+auto UIContext::widget_client_rect(Rect rect) const noexcept -> Rect
+{
+  auto const scale  = _wnd->scale();
+  auto const origin = get_render_pos() * scale - _wnd->content_pos();
+  return widget_hit_rect(rect * scale + origin);
 }
 
 auto UIContext::widget_hit_rect(Rect rect) const noexcept -> Rect

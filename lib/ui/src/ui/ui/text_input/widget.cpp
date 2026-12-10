@@ -68,8 +68,13 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
   auto clicked   = handle && input.text_click_window == handle && GetFocus() == handle &&
     !hit.empty() && hit.contains(click_pos) && !window->is_moving_or_resizing();
 
-  // Clear text focus on an outside click or when the window loses keyboard focus.
-  if (focused && ((input.text_click_window && !clicked) || GetFocus() != handle))
+  auto const clicked_focus_area = focused && !clicked && input.text_click_window == handle &&
+    std::ranges::any_of(options.focus_retaining_areas, [&](Rect area)
+    {
+      auto const region = g_ctx.widget_client_rect(area);
+      return !region.empty() && region.contains(click_pos);
+    });
+  if (focused && ((input.text_click_window && !clicked && !clicked_focus_area) || GetFocus() != handle))
   {
     input.blur_text_input();
     focused = false;
@@ -106,20 +111,20 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
     focused                 = true;
   }
 
-  auto padding      = float2{ std::clamp(options.padding.x, 0.f, extent.x / 4.f), std::clamp(options.padding.y, 0.f, extent.y / 4.f) };
-  auto top          = pos.y + padding.y;
-  auto left         = pos.x + padding.x;
-  auto width        = extent.x - 2 * padding.x;
-  auto inner        = Rect{ left, top, left + width, pos.y + extent.y - padding.y };
-  auto scroll       = float2{};
-  auto caret_x      = 0.f;
-  auto anchor_x     = 0.f;
-  auto line_height  = size;
-  auto changed      = styles_changed;
-  auto format       = cfg;
-  auto area         = std::optional<AreaLayout>{};
-  auto line         = InputLineLayout{};
-  auto follow_caret = clicked || restoring_selection;
+  auto padding         = float2{ std::clamp(options.padding.x, 0.f, extent.x / 4.f), std::clamp(options.padding.y, 0.f, extent.y / 4.f) };
+  auto top             = pos.y + padding.y;
+  auto left            = pos.x + padding.x;
+  auto width           = extent.x - 2 * padding.x;
+  auto inner           = Rect{ left, top, left + width, pos.y + extent.y - padding.y };
+  auto scroll          = float2{};
+  auto caret_x         = 0.f;
+  auto line_height     = size;
+  auto changed         = styles_changed;
+  auto format          = cfg;
+  auto area            = std::optional<AreaLayout>{};
+  auto line            = InputLineLayout{};
+  auto follow_caret    = clicked || restoring_selection;
+  auto reserve_on_move = false;
 
   // use same text config for text input
   format.direction       = TextDirection::horizontal;
@@ -144,6 +149,7 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
     auto mouse = input[Key::Mouse_Left_Button];
     if (!input.ime_composing && (clicked || (state.dragging && (mouse.contains(KeyState::down) || mouse == KeyState::up))))
     {
+      follow_caret = true;
       auto const& offsets = state.grapheme_offsets(value);
       auto        point   = g_ctx.client_to_widget(clicked ? click_pos : g_ctx.cursor_pos_on_window());
       auto        x       = point.x - left + state.scroll.x;
@@ -154,7 +160,6 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
         state.current.caret = nearest_stop(area->rows[row], x).byte;
         state.caret_row     = row;
         state.preferred_x.reset();
-        follow_caret = true;
       }
       else
       {
@@ -180,9 +185,10 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
           focused = false;
           break;
         }
-        if (multiline && !event.codepoint &&
-            (event.key == Key::Up || event.key == Key::Down ||
-              (!event.control && (event.key == Key::Home || event.key == Key::End || event.key == Key::Left || event.key == Key::Right))))
+        auto const horizontal_move = event.key == Key::Home || event.key == Key::End ||
+          event.key == Key::Left || event.key == Key::Right;
+        auto const vertical_move = multiline && (event.key == Key::Up || event.key == Key::Down);
+        if (multiline && !event.codepoint && (vertical_move || (!event.control && horizontal_move)))
         {
           if (!area) area = make_area_layout(value, size, format, state.current.styles.ranges());
           move_area_caret(state, value, event, *area);
@@ -195,6 +201,7 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
           state.preferred_x.reset();
         }
         follow_caret = true;
+        reserve_on_move = !event.shift && (horizontal_move || vertical_move);
       }
 
     if (text_revision != state.text_revision)
@@ -242,20 +249,66 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
 
   auto owns_selection = !composition && state_window == handle && state_id == id &&
     state_text_id == literal.id() && state.current.caret != state.current.anchor;
-  auto caret_row = composition ? std::nullopt : state.caret_row;
+  auto selection_bytes = std::optional<uint2>{};
+  if (owns_selection)
+  {
+    auto const& offsets = state.grapheme_offsets(value);
+    auto const  first   = *std::lower_bound(offsets.begin(), offsets.end(), std::min(state.current.caret, state.current.anchor));
+    auto const  last    = *std::lower_bound(offsets.begin(), offsets.end(), std::max(state.current.caret, state.current.anchor));
+    if (first != last) selection_bytes = uint2{ first, last };
+  }
+  auto const caret_row        = composition ? std::nullopt : state.caret_row;
+  auto const newline_width    = size * .4f;
+  auto const empty_cell_width = std::max(1.f, size * .5f);
+  auto const empty_advance    = selection_bytes ? 0.f : empty_cell_width;
+  auto const use_block        = options.caret && options.caret->style == TextCaretStyle::block && !input.ime_composing;
+  auto const reserve          = reserve_on_move && !input.ime_composing ? options.caret_reserve : TextCaretReserve{};
+  auto       block_cell       = std::optional<float2>{};
+  AreaRow const* area_caret_row = {};
+  AreaRow const* block_row      = {};
+  auto horizontal_caret_bounds = [&]
+  {
+    auto bounds = float2{ caret_x, caret_x + 1.f };
+    if (use_block && block_cell && block_row == area_caret_row && block_cell->y > block_cell->x)
+      bounds = *block_cell;
+    return bounds;
+  };
+  auto horizontal_reserve = [&](auto const& stops, size_t index, auto x_at, float2 bounds)
+  {
+    if (reserve.left == 0 && reserve.right == 0) return float2{};
+    auto const first     = index - std::min<size_t>(index, reserve.left);
+    auto const remaining = stops.size() - 1 - index;
+    auto const cell_end  = index + (use_block && remaining > 0);
+    auto const last      = cell_end + std::min<size_t>(stops.size() - 1 - cell_end, reserve.right);
+    return float2{ std::max(0.f, bounds.x - std::invoke(x_at, stops[first])),
+      std::max(0.f, std::invoke(x_at, stops[last]) - bounds.y) };
+  };
   if (!multiline && (focused || owns_selection))
   {
-    auto const& offsets       = composition ? preview_offsets : state.grapheme_offsets(value);
-    auto        visible_width = std::max(0.f, width - 1.f);
+    auto const& offsets = composition ? preview_offsets : state.grapheme_offsets(value);
     if (line.positions.empty() || changed) line = make_input_line_layout(*display, offsets, size, format, styles);
     line_height = line.height;
-    caret_x     = line.positions[std::lower_bound(offsets.begin(), offsets.end(), caret_byte) - offsets.begin()];
-    if (owns_selection)
-      anchor_x = line.positions[std::lower_bound(offsets.begin(), offsets.end(), state.current.anchor) - offsets.begin()];
-    scroll.x    = state.scroll.x;
+    auto content_right = line.positions.back() + 1.f;
+    scroll.x = state.scroll.x;
     if (focused)
-      scroll.x = std::clamp(scroll.x, std::max(0.f, caret_x - visible_width), std::max(0.f, caret_x));
-    scroll.x     = std::min(scroll.x, std::max(0.f, line.positions.back() - visible_width));
+    {
+      auto const caret_stop = static_cast<size_t>(std::lower_bound(offsets.begin(), offsets.end(), caret_byte) - offsets.begin());
+      caret_x = line.positions[caret_stop];
+      if (!input.ime_composing)
+      {
+        // The forward selection ends just after its last selected grapheme.
+        auto const cell    = selection_bytes && state.current.caret > state.current.anchor ? caret_stop - 1 : caret_stop;
+        auto const next    = std::min(cell + 1, line.positions.size() - 1);
+        auto const cell_x  = line.positions[cell];
+        auto const advance = caret_cell_width(cell_x, line.positions[next], empty_advance);
+        block_cell = float2{ cell_x, cell_x + advance };
+      }
+      auto const bounds = horizontal_caret_bounds();
+      auto const extra = horizontal_reserve(line.positions, caret_stop, std::identity{}, bounds);
+      content_right = std::max(content_right, bounds.y + extra.y);
+      scroll.x      = follow_caret_scroll(scroll.x, width, bounds, extra);
+    }
+    scroll.x = std::min(scroll.x, std::max(0.f, content_right - width));
     if (!composition) state.scroll = scroll;
   }
 
@@ -268,17 +321,49 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
       auto visible_height = inner.bottom - inner.top;
       auto max_x          = std::max(0.f, area->extent.x - width + 1.f);
       auto max_y          = std::max(0.f, area->extent.y - visible_height);
+      auto caret_bounds   = float2{};
+      auto caret_reserve  = float2{};
+      auto caret_row_idx  = size_t{};
+      if (focused)
+      {
+        auto const& offsets = composition ? preview_offsets : state.grapheme_offsets(value);
+        caret_byte     = *std::lower_bound(offsets.begin(), offsets.end(), caret_byte);
+        caret_row_idx  = area->row_for(caret_byte, caret_row);
+        area_caret_row = &area->rows[caret_row_idx];
+        auto const& stops      = area_caret_row->stops;
+        auto const  stop       = std::ranges::lower_bound(stops, caret_byte, {}, &AreaStop::byte);
+        auto const  caret_stop = std::min<size_t>(stop - stops.begin(), stops.size() - 1);
+        caret_x = stops[caret_stop].x;
+        if (!input.ime_composing)
+        {
+          auto const block_byte = selection_bytes ?
+            block_caret_offset(state.grapheme_offsets(value), caret_byte, state.current.anchor) : caret_byte;
+          block_row = selection_bytes ? &area->rows[area->row_for(block_byte, {})] : area_caret_row;
+          auto const& block_stops = block_row->stops;
+          auto const  at          = selection_bytes ? std::ranges::lower_bound(block_stops, block_byte, {}, &AreaStop::byte) :
+            block_stops.begin() + caret_stop;
+          auto const cell    = at == block_stops.end() ? at - 1 : at;
+          auto const next    = cell + 1;
+          auto const advance = next == block_stops.end() ? (selection_bytes ? newline_width : empty_cell_width) :
+            caret_cell_width(cell->x, next->x, empty_advance);
+          block_cell = float2{ cell->x, cell->x + advance };
+        }
+        caret_bounds  = horizontal_caret_bounds();
+        caret_reserve = horizontal_reserve(stops, caret_stop, &AreaStop::x, caret_bounds);
+        max_x         = std::max(max_x, caret_bounds.y + caret_reserve.y - width);
+      }
       scroll.x = std::clamp(state.scroll.x, 0.f, max_x);
       scroll.y = std::clamp(state.scroll.y, 0.f, max_y);
       if (focused && (follow_caret || changed))
       {
-        auto const& offsets = composition ? preview_offsets : state.grapheme_offsets(value);
-        auto        byte    = *std::lower_bound(offsets.begin(), offsets.end(), caret_byte);
-        auto const& row     = area->rows[area->row_for(byte, caret_row)];
-        auto        x       = stop_x(row, byte);
-        scroll.x = std::clamp(scroll.x, std::max(0.f, x - width + 1.f), std::max(0.f, x));
-        scroll.x = std::min(scroll.x, max_x);
-        scroll.y = std::clamp(std::max(scroll.y, row.top + row.height - visible_height), 0.f, std::min(row.top, max_y));
+        auto const& row         = *area_caret_row;
+        auto const  first       = caret_row_idx - std::min<size_t>(caret_row_idx, reserve.top);
+        auto const  last        = caret_row_idx + std::min<size_t>(area->rows.size() - 1 - caret_row_idx, reserve.bottom);
+        auto const& last_row    = area->rows[last];
+        auto const  row_bottom  = row.top + row.height;
+        auto const  row_reserve = float2{ row.top - area->rows[first].top, last_row.top + last_row.height - row_bottom };
+        scroll.x = follow_caret_scroll(scroll.x, width, caret_bounds, caret_reserve);
+        scroll.y = std::min(max_y, follow_caret_scroll(scroll.y, visible_height, { row.top, row_bottom }, row_reserve));
       }
       if (hovered)
       {
@@ -345,7 +430,7 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
       if (!rect.empty()) rectangle(rect.left_top(), rect.right_bottom(), color);
     };
     if (multiline)
-      for (auto rect : area_selection_rects(*area, *composition, { text_x, top - scroll.y }, inner, size * .4f, thickness))
+      for (auto rect : area_selection_rects(*area, *composition, { text_x, top - scroll.y }, inner, newline_width, thickness))
         draw_underline(rect);
     else
     {
@@ -356,50 +441,58 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
     }
   }
 
-  // Return caret and selection geometry for caller-drawn UI, and update the IME position.
+  // Keep the caret geometry and native IME position independent of the blink phase.
   auto result = TextInputResult{ .is_actived = focused, .is_hovered = hovered, .changed = changed };
-  if (owns_selection)
-  {
-    auto const& offsets = state.grapheme_offsets(value);
-    auto        first   = *std::lower_bound(offsets.begin(), offsets.end(), std::min(state.current.caret, state.current.anchor));
-    auto        last    = *std::lower_bound(offsets.begin(), offsets.end(), std::max(state.current.caret, state.current.anchor));
-    if (first != last) result.selection_bytes = uint2{ first, last };
-  }
-  if (result.selection_bytes)
+  result.selection_bytes = selection_bytes;
+  if (selection_bytes)
   {
     if (multiline)
-      result.selection_lines = area_selection_rects(*area, *result.selection_bytes, { text_x, top - scroll.y }, inner, size * .4f);
+      result.selection_lines = area_selection_rects(*area, *selection_bytes, { text_x, top - scroll.y }, inner, newline_width);
     else
     {
-      auto x         = text_x + caret_x;
-      auto anchor    = text_x + anchor_x;
-      auto selection = intersect(inner, { std::min(x, anchor), inner.top, std::max(x, anchor), inner.bottom });
+      auto const& offsets   = state.grapheme_offsets(value);
+      auto        first     = std::lower_bound(offsets.begin(), offsets.end(), selection_bytes->x) - offsets.begin();
+      auto        last      = std::lower_bound(offsets.begin(), offsets.end(), selection_bytes->y) - offsets.begin();
+      auto        x1        = text_x + line.positions[first];
+      auto        x2        = text_x + line.positions[last];
+      auto        selection = intersect(inner, { std::min(x1, x2), inner.top, std::max(x1, x2), inner.bottom });
       if (!selection.empty()) result.selection = selection;
     }
   }
-  if (focused && multiline)
+  if (focused)
   {
-    auto const& clip    = inner;
-    auto const& offsets = composition ? preview_offsets : state.grapheme_offsets(value);
-    auto        byte    = *std::lower_bound(offsets.begin(), offsets.end(), caret_byte);
-    auto const& row     = area->rows[area->row_for(byte, caret_row)];
-    auto        x       = text_x + stop_x(row, byte);
-    auto        y       = top + row.top - scroll.y;
-    auto        caret   = intersect(clip, { x, y, x + 1.f, y + row.height });
+    auto const x      = text_x + caret_x;
+    auto const y      = multiline ? top + area_caret_row->top - scroll.y : top;
+    auto const bottom = y + (multiline ? area_caret_row->height : line_height);
+    auto const caret  = intersect(inner, { x, y, x + 1.f, bottom });
     if (!caret.empty()) result.caret = caret;
-    auto ime_x      = std::clamp(x, clip.left, clip.right);
-    auto ime_top    = std::clamp(y, clip.top, clip.bottom);
-    auto ime_bottom = std::clamp(y + row.height, clip.top, clip.bottom);
+    auto const ime_x      = std::clamp(x, inner.left, inner.right);
+    auto const ime_top    = std::clamp(y, inner.top, inner.bottom);
+    auto const ime_bottom = std::clamp(bottom, inner.top, inner.bottom);
     input.update_ime_position(ime_client_point(handle, { ime_x, ime_top }), ime_client_point(handle, { ime_x, ime_bottom }));
-  }
-  else if (focused)
-  {
-    auto bottom    = std::min(inner.bottom, top + line_height);
-    auto x         = text_x + caret_x;
-    auto clip      = Rect{ left, top, left + width, bottom };
-    auto caret     = intersect(clip, { x, top, x + 1.f, bottom });
-    if (!caret.empty()) result.caret = caret;
-    input.update_ime_position(ime_client_point(handle, { x, top }), ime_client_point(handle, { x, bottom }));
+
+    if (block_cell)
+    {
+      auto const block_y      = block_row ? top + block_row->top - scroll.y : y;
+      auto const block_bottom = block_row ? block_y + block_row->height : bottom;
+      auto const clipped      = intersect(inner, { text_x + block_cell->x, block_y, text_x + block_cell->y, block_bottom });
+      if (!clipped.empty()) result.block_caret = clipped;
+    }
+
+    auto const now = GetTickCount64();
+    if (!state.caret_blink_start || follow_caret || state.caret_was_composing != input.ime_composing)
+      state.caret_blink_start = now;
+    state.caret_was_composing = input.ime_composing;
+    result.caret_visible      = (result.caret || result.block_caret) &&
+      caret_blink_visible(now - state.caret_blink_start, GetCaretBlinkTime(), input.ime_composing);
+    if (options.caret && (!options.caret->blink || result.caret_visible))
+    {
+      auto const  block       = use_block && result.block_caret.has_value();
+      auto const& bounds      = block ? result.block_caret : result.caret;
+      auto        caret_color = options.caret->color.value_or(color);
+      if (block && !options.caret->color) caret_color.a *= .35f;
+      if (bounds && caret_color.a) rectangle(bounds->left_top(), bounds->right_bottom(), caret_color);
+    }
   }
   return result;
 }

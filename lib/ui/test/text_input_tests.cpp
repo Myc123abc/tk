@@ -33,6 +33,11 @@ extern "C" bool tk_test_text_input() noexcept
       passed = false;
     }
   };
+  check(caret_blink_visible(0, 500, false) && caret_blink_visible(499, 500, false) &&
+    !caret_blink_visible(500, 500, false) && caret_blink_visible(1000, 500, false),
+    "caret starts visible and alternates at the system blink interval");
+  check(caret_blink_visible(500, 500, true) && caret_blink_visible(500, 0, false) &&
+    caret_blink_visible(500, INFINITE, false), "caret stays visible during IME composition or when blinking is unavailable");
   if (!load_font("assets/font/NotoSansJP-Regular.ttf") ||
       !load_font("assets/font/NotoSansJP-Bold.ttf"))
   {
@@ -41,6 +46,8 @@ extern "C" bool tk_test_text_input() noexcept
   }
   constexpr auto size = 18.f;
   auto config = TextConfig{};
+  auto source_code_pro = load_font("assets/font/SourceCodePro-Regular.ttf");
+  if (source_code_pro) config.family = source_code_pro->family;
 
   auto descenders = std::string{ "gyp" };
   auto input_line = make_input_line_layout(descenders, { 0, 1, 2, 3 }, size, config, {});
@@ -72,6 +79,10 @@ extern "C" bool tk_test_text_input() noexcept
   auto const boundary = wrapped.rows[1].stops.front().byte;
   check(boundary == wrapped.rows[0].stops.back().byte &&
     std::abs(stop_x(wrapped.rows[0], boundary) - stop_x(unwrapped.rows[0], boundary)) < .01f, "soft wrap preserves both caret locations");
+  constexpr uint wrapped_offsets[] = { 0, 1, 2, 3, 4 };
+  auto selected_at_wrap = block_caret_offset(wrapped_offsets, boundary, 0);
+  check(wrapped.row_for(selected_at_wrap, {}) == 0 && selected_at_wrap + 1 == boundary,
+    "a forward block selection ending at a soft wrap covers the previous row's last grapheme");
   auto const wrap_selection = area_selection_rects(wrapped, { 0, boundary + 1 }, {}, { 0, 0, 200, wrapped.extent.y }, 6.f);
   check(wrap_selection.size() == 2 && wrap_selection.front().right == wrapped.rows[0].stops.back().x,
     "soft-wrapped selection has no newline marker");
@@ -144,6 +155,34 @@ extern "C" bool tk_test_text_input() noexcept
   auto unicode = make_area_layout("é\n日本", size, config, {});
   check(unicode.rows.size() == 2 && unicode.rows[0].stops.size() == 2 && unicode.rows[0].stops.back().byte == 3 &&
     unicode.rows[1].stops.back().byte == 10, "UTF-8 caret stops preserve combining clusters and Japanese byte offsets");
+  auto block_line = make_input_line_layout("éW", { 0, 3, 4 }, size, config, {});
+  auto const& positions = block_line.positions;
+  constexpr uint block_offsets[] = { 0, 3, 4 };
+  check(block_caret_offset(block_offsets, 3, 0) == 0 &&
+    block_caret_offset(block_offsets, 0, 3) == 0 &&
+    block_caret_offset(block_offsets, 4, 0) == 3 &&
+    block_caret_offset(block_offsets, 3, 3) == 3,
+    "the block covers the active selected grapheme in both directions and uses the insertion point without a selection");
+  check(caret_cell_width(positions[0], positions[1], 9.f) == positions[1] - positions[0] &&
+    caret_cell_width(positions[1], positions[2], 9.f) == positions[2] - positions[1] &&
+    positions[1] > positions[0] && positions[2] > positions[1],
+    "the block follows actual grapheme advances, including a combining sequence");
+  check(caret_cell_width(positions.back(), positions.back(), 9.f) == 9.f &&
+    caret_cell_width(0.f, 0.f, 9.f) == 9.f, "the block has a visible width at line ends and on empty lines");
+  check(follow_caret_scroll(0.f, 100.f, { 96.f, 106.f }) == 6.f &&
+    follow_caret_scroll(6.f, 100.f, { 120.f, 130.f }) == 30.f &&
+    follow_caret_scroll(30.f, 100.f, { 24.f, 34.f }) == 24.f,
+    "horizontal caret following reveals the full block after character and word moves in either direction");
+  check(follow_caret_scroll(7.f, 100.f, { 20.f, 30.f }) == 7.f &&
+    follow_caret_scroll(0.f, 4.f, { 10.f, 20.f }) == 10.f,
+    "caret scrolling keeps a visible block still and prioritizes its leading edge in a narrow viewport");
+  check(follow_caret_scroll(0.f, 100.f, { 96.f, 97.f }) == 0.f &&
+    follow_caret_scroll(0.f, 100.f, { 96.f, 97.f }, { 0.f, 12.f }) == 9.f &&
+    follow_caret_scroll(30.f, 100.f, { 24.f, 34.f }, { 8.f, 0.f }) == 16.f,
+    "a line can stay at the edge, and reserves reveal context on either side");
+  check(follow_caret_scroll(0.f, 40.f, { 30.f, 40.f }, { 0.f, 20.f }) == 20.f &&
+    follow_caret_scroll(0.f, 10.f, { 0.f, 8.f }, { 0.f, 20.f }) == 0.f,
+    "row context is revealed only when it fits beside the caret");
   check(normalize_pasted_text("a\r\nb\rc\nd\t", true, 4) == "a\nb\nc\nd    " &&
     normalize_pasted_text("a\r\nb\rc\nd\t", false, 2) == "a b c d  " &&
     normalize_pasted_text("a\tb", false, 0) == "ab", "paste normalizes line endings and expands tabs");

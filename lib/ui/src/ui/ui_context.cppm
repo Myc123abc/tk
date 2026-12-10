@@ -82,6 +82,7 @@ public:
   auto is_hover_on(size_t id, Rect rc) noexcept -> bool;
   auto is_hover_on(size_t id, float2 left_top, float2 right_bottom) noexcept { return is_hover_on(id, { left_top, right_bottom }); }
   auto register_widget(Rect rect, bool blocks_window_move = true) noexcept -> Rect;
+  auto widget_client_rect(Rect rect) const noexcept -> Rect;
   auto widget_to_client(float2 pos) const noexcept -> float2;
   auto client_to_widget(float2 pos) const noexcept -> float2;
   void add_move_invalid_area(Rect rect) noexcept;

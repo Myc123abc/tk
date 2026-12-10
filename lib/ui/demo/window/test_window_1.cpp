@@ -1,7 +1,6 @@
 module;
 
 #include <format>
-#include <optional>
 
 module tk.ui.demo.window.test_window_1;
 
@@ -10,6 +9,7 @@ import tk.string_id;
 import tk.ui;
 import tk.ui.demo.window.font_select_window;
 import tk.ui.demo.window.test_window_2;
+import tk.ui.demo.window.text_input_window;
 
 using namespace tk;
 
@@ -78,74 +78,9 @@ void TestWindow1::draw() noexcept
   pen.y += ui::check_box("check box - font select window", "Display font select window", pen, font_select_window.is_shown(), check_box_cfg).y;
   pen.y += padding.y;
 
+  ui::check_box("check box - text input window", "Display text input window", pen, text_input_window.is_shown(), check_box_cfg);
+
   if (!is_confirm_window_closed) close_confirm_window();
-
-  static auto text         = std::string{ "She said run home." };
-  static auto input_styles = []
-  {
-    auto styles = ui::TextStyleRanges{};
-    styles.set({ 9, 12 }, ui::FontStyle::bold);
-    return styles;
-  }();
-  struct FormatSelection
-  {
-    ui::TextStyleRanges* styles;
-    uint2                bytes;
-  };
-  static auto selection = std::optional<FormatSelection>{};
-  auto style_button = [&](StringID id, StringLiteral label, float x, ui::FontStyle style)
-  {
-    if (!ui::button_text(id, label, pen + float2{ x, 0 }, { 84, 28 }, 15, 0x172033ff, 0xe2e8f0ff, 0xcbd5e1ff, 0x94a3b8ff) || !selection)
-      return;
-
-    if (style == ui::FontStyle::regular)
-      selection->styles->clear(selection->bytes);
-    else
-      selection->styles->set(selection->bytes, style);
-  };
-  style_button("format regular",     "Regular",     0,   ui::FontStyle::regular);
-  style_button("format bold",        "Bold",        89,  ui::FontStyle::bold);
-  style_button("format italic",      "Italic",      178, ui::FontStyle::italic);
-  style_button("format bold italic", "Bold Italic", 267, ui::FontStyle::italic_bold);
-  pen.y += 28 + padding.y;
-
-  auto const txt_input_opt = ui::TextInputOptions{ .padding = {} };
-  auto const extent        = float2{ 360, 34 };
-
-  auto const res = ui::text_input(pen, extent, 17, 0x172033ff, text, {}, input_styles, txt_input_opt);
-  if (res.selection)
-    ui::rectangle(res.selection->left_top(), res.selection->right_bottom(), res.is_actived ? 0x60a5fa50 : 0xa3b8ce38);
-  if (res.caret)
-    ui::rectangle(res.caret->left_top(), res.caret->right_bottom(), 0x172033ff);
-  ui::rectangle(pen, pen + extent, res.is_actived ? 0x0000ffff : 0x000000ff, 1, 0.25f);
-
-  pen.y += extent.y + padding.y;
-  static auto wrap_area = true;
-  pen.y += ui::check_box("wrap text area", "Wrap multiline text", pen, wrap_area, check_box_cfg).y + padding.y;
-  static auto notes = std::string{
-    "Edit this paragraph to try wrapping and moving the caret between visual lines.\n"
-    "Press Enter for a new line.\n"
-    "\n"
-    "Use the mouse wheel to scroll."
-  };
-  static auto note_styles = []
-  {
-    auto styles = ui::TextStyleRanges{};
-    styles.set({ 5, 19 }, ui::FontStyle::bold);
-    return styles;
-  }();
-  auto const area_extent = float2{ 360, 120 };
-  auto const area = ui::text_area(pen, area_extent, 17, 0x172033ff, notes, {}, note_styles, wrap_area, txt_input_opt);
-  selection.reset();
-  if (area.selection_bytes)
-    selection = FormatSelection{ &note_styles, *area.selection_bytes };
-  else if (!area.is_actived && res.selection_bytes)
-    selection = FormatSelection{ &input_styles, *res.selection_bytes };
-  for (auto const& line : area.selection_lines)
-    ui::rectangle(line.left_top(), line.right_bottom(), area.is_actived ? 0x60a5fa50 : 0xa3b8ce38);
-  if (area.caret)
-    ui::rectangle(area.caret->left_top(), area.caret->right_bottom(), 0x172033ff);
-  ui::rectangle(pen, pen + area_extent, area.is_actived ? 0x0000ffff : 0x000000ff, 1, 0.25f);
 }
 
 void TestWindow1::close_confirm_window() noexcept

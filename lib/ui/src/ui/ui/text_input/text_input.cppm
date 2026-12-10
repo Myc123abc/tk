@@ -37,6 +37,8 @@ struct EditState
   float2                scroll{};
   std::optional<size_t> caret_row;
   std::optional<float>  preferred_x;
+  uint64                caret_blink_start{};
+  bool                  caret_was_composing{};
   bool                  dragging{};
 
   auto grapheme_offsets(std::string_view value) noexcept -> std::vector<uint> const&;
@@ -67,6 +69,16 @@ private:
   std::vector<uint>    _grapheme_offsets;
   std::vector<uint>    _word_offsets;
 };
+
+constexpr auto caret_blink_visible(uint64 elapsed, uint interval, bool composing) noexcept -> bool
+{
+  return composing || interval == 0 || interval == INFINITE || elapsed / interval % 2 == 0;
+}
+
+constexpr auto caret_cell_width(float x, float next_x, float empty_width) noexcept -> float
+{
+  return next_x > x ? next_x - x : empty_width;
+}
 
 struct AreaStop
 {
@@ -112,6 +124,8 @@ struct InputLineLayout
 };
 
 auto make_input_line_layout(std::string const& value, std::vector<uint> const& offsets, float size, TextConfig const& cfg, std::span<TextStyleRange const> styles) noexcept -> InputLineLayout;
+auto follow_caret_scroll(float scroll, float viewport_extent, float2 bounds, float2 reserve = {}) noexcept -> float;
+auto block_caret_offset(std::span<uint const> offsets, uint caret, uint anchor) noexcept -> uint;
 auto nearest_stop(AreaRow const& row, float x) noexcept -> AreaStop;
 auto stop_x(AreaRow const& row, uint byte) noexcept -> float;
 auto area_selection_rects(AreaLayout const& layout, uint2 selection, float2 origin, Rect clip, float newline_width, float underline = 0.f) -> std::vector<Rect>;

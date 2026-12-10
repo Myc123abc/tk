@@ -73,6 +73,23 @@ auto make_input_line_layout(std::string const& value, std::vector<uint> const& o
   return layout;
 }
 
+auto follow_caret_scroll(float scroll, float viewport_extent, float2 bounds, float2 reserve) noexcept -> float
+{
+  auto const max_scroll = std::max(0.f, bounds.x);
+  auto const min_scroll = std::clamp(bounds.y - viewport_extent, 0.f, max_scroll);
+  // Keep the caret in view even when there is no room for all the requested context.
+  auto const reserved_min = std::clamp(bounds.y + reserve.y - viewport_extent, min_scroll, max_scroll);
+  auto const reserved_max = std::clamp(bounds.x - reserve.x, reserved_min, max_scroll);
+  return std::clamp(scroll, reserved_min, reserved_max);
+}
+
+auto block_caret_offset(std::span<uint const> offsets, uint caret, uint anchor) noexcept -> uint
+{
+  if (caret <= anchor) return caret;
+  auto const stop = std::ranges::lower_bound(offsets, caret);
+  return stop == offsets.begin() ? caret : stop[-1];
+}
+
 auto nearest_stop(AreaRow const& row, float x) noexcept -> AreaStop
 {
   return *std::ranges::min_element(row.stops, {}, [x](auto const& stop) { return std::abs(stop.x - x); });

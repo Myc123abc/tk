@@ -158,14 +158,45 @@ auto text(StringID name, StringLiteral text, float2 pos, float size, Color color
 auto text(StringLiteral text, float size, TextConfig const& cfg = {}) noexcept -> TextResult;
 auto text(StringLiteral text, float size, TextConfig const& cfg, std::span<TextStyleRange const> styles) noexcept -> TextResult;
 
+enum class TextCaretStyle
+{
+  line,
+  block,
+};
+
+struct TextCaretConfig
+{
+  TextCaretStyle       style{ TextCaretStyle::line };
+  // Defaults to the text color, with reduced opacity for a block.
+  std::optional<Color> color;
+  bool                 blink{ true };
+};
+
+struct TextCaretReserve
+{
+  // Graphemes on the current visual row.
+  uint left{};
+  uint right{};
+  // Visual rows above and below the caret in text_area().
+  uint top{};
+  uint bottom{};
+};
+
 struct TextInputOptions
 {
   // Symmetric insets in UI units. Each axis is clamped to [0, extent / 4].
   float2 padding{ 4.f, 3.f };
   // Font sizes per mouse-wheel detent in text_area(). Zero disables wheel scrolling.
-  float  wheel_scroll_speed{ 3.f };
+  float wheel_scroll_speed{ 3.f };
   // Spaces per typed or pasted tab. Zero ignores Tab and strips pasted tabs.
-  uint   tab_spaces{ 4 };
+  uint tab_spaces{ 4 };
+  // Supply a configuration to let the widget draw and scroll to that caret.
+  // When empty, the caller draws the caret and scrolling follows the line.
+  std::optional<TextCaretConfig> caret;
+  // Extra context to reveal on keyboard movement without extending a selection.
+  TextCaretReserve caret_reserve;
+  // Clicks in these widget-space regions keep this field's keyboard focus.
+  std::span<Rect const> focus_retaining_areas;
 };
 
 struct TextInputResult
@@ -173,13 +204,17 @@ struct TextInputResult
   bool is_actived{}; // The field has keyboard focus.
   bool is_hovered{};
   bool changed{};
-  // Visible bounds in the same UI coordinates as the input position.
-  std::optional<Rect> caret;
+  // Clipped line and block bounds in UI coordinates during both blink phases.
+  std::optional<Rect>  caret;
+  // Empty during IME composition, which uses the line caret.
+  std::optional<Rect> block_caret;
   std::optional<Rect> selection;
   // UTF-8 byte range for the last active field's selection. x is inclusive, y exclusive.
   std::optional<uint2> selection_bytes;
   // Visible selection rectangles for text_area(), one per selected line.
-  std::vector<Rect>    selection_lines;
+  std::vector<Rect> selection_lines;
+  // Shared blink visibility for both caret shapes.
+  bool caret_visible{};
 
   // Preserve the value-changed check for existing callers.
   operator bool() const noexcept { return changed; }
@@ -187,8 +222,9 @@ struct TextInputResult
 
 /**
  * Edit and draw single-line UTF-8 text. Enter and Escape release keyboard focus.
- * Callers can draw a background before calling and use the result to style the
- * border, caret, and selection.
+ * Draw backgrounds before calling and use the result to draw the border and
+ * selection. Set options.caret for built-in painting, or use the returned
+ * caret bounds and caret_visible to draw your own.
  * @param pos Top-left position of the input field in UI coordinates.
  * @param extent Width and height of the input field. Both must be positive.
  * @param size Font size in UI units. Must be positive.
@@ -200,7 +236,7 @@ struct TextInputResult
  * Inserted text inherits the style immediately
  * before the edit, or cfg.style at the start. Replacing the ranges on the last
  * active field without changing its text creates an undo step.
- * @param options Field padding and tab expansion. Wheel speed applies to text_area().
+ * @param options Field padding, tab expansion, caret painting, and scroll reserves.
  * @return Focus, hover, and change status, plus optional visible caret and
  * selection bounds in UI coordinates. Conversion to bool reports whether the
  * value or style ranges changed.
@@ -210,7 +246,7 @@ auto text_input(float2 pos, float2 extent, float size, Color color, std::string&
 
 // Edit multiline UTF-8 text. Enter inserts a newline and Escape releases focus.
 // Soft wrapping uses the field width. Set wrap to false for horizontal scrolling.
-// Draw the caret and selection_lines from the result to style the editor.
+// Use the caret bounds and selection_lines from the result to draw the caret and selection highlight.
 auto text_area(float2 pos, float2 extent, float size, Color color, std::string& value, TextConfig const& cfg = {},
   std::optional<std::reference_wrapper<TextStyleRanges>> styles = {}, bool wrap = true, TextInputOptions const& options = {}) noexcept -> TextInputResult;
 
