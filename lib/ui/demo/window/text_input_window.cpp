@@ -111,17 +111,13 @@ void TextInputWindow::draw() noexcept
     },
     .caret_reserve         = {},
     .focus_retaining_areas = _focus_retaining_areas,
+    .selection_color       = 0x91d2bb75,
   };
 
   auto draw_txt_input_res = [](StringID border_id, float2 pos, float2 extent, ui::TextInputResult const& res)
   {
-    if (res.selection)
-      ui::rectangle(res.selection->left_top(), res.selection->right_bottom(), 0x91d2bb75);
-    for (auto const& line : res.selection_lines)
-      ui::rectangle(line.left_top(), line.right_bottom(), 0x91d2bb75);
-    auto const focus        = static_cast<float>(ui::ping_pong(border_id, res.is_actived, 200'000));
-    auto const border_color = ui::lerp(0xc6d4ceff, green_color, focus);
-    ui::rectangle(pos, pos + extent, border_color, 1.f + focus, 6.f);
+    auto const focus = static_cast<float>(ui::ping_pong(border_id, res.is_actived, 200'000));
+    ui::rectangle(pos, pos + extent, ui::lerp(0xc6d4ceff, green_color, focus), 1.f + focus, 6.f);
   };
 
   auto single_res = ui::text_input(pos, single_size, 20, ink_color, _single_str, txt_cfg, _single_style_ranges, txt_input_opt);

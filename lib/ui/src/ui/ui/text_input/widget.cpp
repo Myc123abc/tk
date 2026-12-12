@@ -294,7 +294,7 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
     {
       auto const caret_stop = static_cast<size_t>(std::lower_bound(offsets.begin(), offsets.end(), caret_byte) - offsets.begin());
       caret_x = line.positions[caret_stop];
-      if (!input.ime_composing)
+      if (use_block)
       {
         // The forward selection ends just after its last selected grapheme.
         auto const cell    = selection_bytes && state.current.caret > state.current.anchor ? caret_stop - 1 : caret_stop;
@@ -334,7 +334,7 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
         auto const  stop       = std::ranges::lower_bound(stops, caret_byte, {}, &AreaStop::byte);
         auto const  caret_stop = std::min<size_t>(stop - stops.begin(), stops.size() - 1);
         caret_x = stops[caret_stop].x;
-        if (!input.ime_composing)
+        if (use_block)
         {
           auto const block_byte = selection_bytes ?
             block_caret_offset(state.grapheme_offsets(value), caret_byte, state.current.anchor) : caret_byte;
@@ -441,13 +441,20 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
     }
   }
 
-  // Keep the caret geometry and native IME position independent of the blink phase.
-  auto result = TextInputResult{ .is_actived = focused, .is_hovered = hovered, .changed = changed };
-  result.selection_bytes = selection_bytes;
-  if (selection_bytes)
+  if (selection_bytes && (options.draw_selection || options.selection_color))
   {
+    auto draw_selection = [&](Rect bounds)
+    {
+      if (options.draw_selection)
+        options.draw_selection(bounds);
+      else
+        rectangle(bounds.left_top(), bounds.right_bottom(), *options.selection_color);
+    };
     if (multiline)
-      result.selection_lines = area_selection_rects(*area, *selection_bytes, { text_x, top - scroll.y }, inner, newline_width);
+    {
+      for (auto const& bounds : area_selection_rects(*area, *selection_bytes, { text_x, top - scroll.y }, inner, newline_width))
+        draw_selection(bounds);
+    }
     else
     {
       auto const& offsets   = state.grapheme_offsets(value);
@@ -456,45 +463,50 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
       auto        x1        = text_x + line.positions[first];
       auto        x2        = text_x + line.positions[last];
       auto        selection = intersect(inner, { std::min(x1, x2), inner.top, std::max(x1, x2), inner.bottom });
-      if (!selection.empty()) result.selection = selection;
+      if (!selection.empty()) draw_selection(selection);
     }
   }
   if (focused)
   {
-    auto const x      = text_x + caret_x;
-    auto const y      = multiline ? top + area_caret_row->top - scroll.y : top;
-    auto const bottom = y + (multiline ? area_caret_row->height : line_height);
-    auto const caret  = intersect(inner, { x, y, x + 1.f, bottom });
-    if (!caret.empty()) result.caret = caret;
+    auto const x          = text_x + caret_x;
+    auto const y          = multiline ? top + area_caret_row->top - scroll.y : top;
+    auto const bottom     = y + (multiline ? area_caret_row->height : line_height);
     auto const ime_x      = std::clamp(x, inner.left, inner.right);
     auto const ime_top    = std::clamp(y, inner.top, inner.bottom);
     auto const ime_bottom = std::clamp(bottom, inner.top, inner.bottom);
     input.update_ime_position(ime_client_point(handle, { ime_x, ime_top }), ime_client_point(handle, { ime_x, ime_bottom }));
 
-    if (block_cell)
-    {
-      auto const block_y      = block_row ? top + block_row->top - scroll.y : y;
-      auto const block_bottom = block_row ? block_y + block_row->height : bottom;
-      auto const clipped      = intersect(inner, { text_x + block_cell->x, block_y, text_x + block_cell->y, block_bottom });
-      if (!clipped.empty()) result.block_caret = clipped;
-    }
-
     auto const now = GetTickCount64();
     if (!state.caret_blink_start || follow_caret || state.caret_was_composing != input.ime_composing)
       state.caret_blink_start = now;
     state.caret_was_composing = input.ime_composing;
-    result.caret_visible      = (result.caret || result.block_caret) &&
+    auto const visible = (options.caret && !options.caret->blink) ||
       caret_blink_visible(now - state.caret_blink_start, GetCaretBlinkTime(), input.ime_composing);
-    if (options.caret && (!options.caret->blink || result.caret_visible))
+    if (visible && (options.caret || options.draw_caret))
     {
-      auto const  block       = use_block && result.block_caret.has_value();
-      auto const& bounds      = block ? result.block_caret : result.caret;
-      auto        caret_color = options.caret->color.value_or(color);
-      if (block && !options.caret->color) caret_color.a *= .35f;
-      if (bounds && caret_color.a) rectangle(bounds->left_top(), bounds->right_bottom(), caret_color);
+      auto bounds = Rect{};
+      if (block_cell)
+      {
+        auto const block_y      = block_row ? top + block_row->top - scroll.y : y;
+        auto const block_bottom = block_row ? block_y + block_row->height : bottom;
+        bounds = intersect(inner, { text_x + block_cell->x, block_y, text_x + block_cell->y, block_bottom });
+      }
+      auto const block = !bounds.empty();
+      if (!block) bounds = intersect(inner, { x, y, x + 1.f, bottom });
+      if (!bounds.empty())
+      {
+        if (options.draw_caret)
+          options.draw_caret(bounds);
+        else
+        {
+          auto caret_color = options.caret->color.value_or(color);
+          if (block && !options.caret->color) caret_color.a *= .35f;
+          if (caret_color.a) rectangle(bounds.left_top(), bounds.right_bottom(), caret_color);
+        }
+      }
     }
   }
-  return result;
+  return { .is_actived = focused, .is_hovered = hovered, .changed = changed, .selection_bytes = selection_bytes };
 }
 
 }
