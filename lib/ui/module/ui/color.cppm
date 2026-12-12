@@ -15,7 +15,7 @@ struct Color
 
   inline static constexpr auto inv_255 = 1.f / 255;
 
-  Color(uint color) noexcept
+  constexpr Color(uint color) noexcept
   {
     r = static_cast<float>((color >> 24) & 0xFF) * inv_255;
     g = static_cast<float>((color >> 16) & 0xFF) * inv_255;
@@ -50,5 +50,29 @@ struct Color
 
   float r{}, g{}, b{}, a{};
 };
+
+namespace color {
+
+// Packed RGBA values use the 0xRRGGBBAA layout.
+inline constexpr Color transparent{ 0x00000000u };
+inline constexpr Color black      { 0x000000ffu };
+inline constexpr Color white      { 0xffffffffu };
+inline constexpr Color dark_gray  { 0x404040ffu };
+inline constexpr Color gray       { 0x808080ffu };
+inline constexpr Color light_gray { 0xd3d3d3ffu };
+
+inline constexpr Color red        { 0xff0000ffu };
+inline constexpr Color orange     { 0xffa500ffu };
+inline constexpr Color yellow     { 0xffff00ffu };
+inline constexpr Color green      { 0x008000ffu };
+inline constexpr Color lime       { 0x00ff00ffu };
+inline constexpr Color teal       { 0x008080ffu };
+inline constexpr Color cyan       { 0x00ffffffu };
+inline constexpr Color blue       { 0x0000ffffu };
+inline constexpr Color purple     { 0x800080ffu };
+inline constexpr Color magenta    { 0xff00ffffu };
+inline constexpr Color pink       { 0xffc0cbffu };
+
+}
 
 }

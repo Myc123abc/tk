@@ -13,161 +13,132 @@ import tk.base;
 import tk.rect;
 import tk.string_id;
 import tk.ui;
+import tk.tuple;
 
 using namespace tk;
 
-namespace {
-
-auto const Background = ui::Color{ 0xf5f8f7ff };
-auto const Ink        = ui::Color{ 0x182824ff };
-auto const Muted      = ui::Color{ 0x4b625aff };
-auto const Green      = ui::Color{ 0x25705aff };
-auto const Blue       = ui::Color{ 0x265cb3ff };
-auto const Red        = ui::Color{ 0xb3413bff };
-auto const Border     = ui::Color{ 0xc6d4ceff };
-auto const White      = ui::Color{ 0xffffffff };
-auto const Selection  = ui::Color{ 0x91d2bb75 };
-constexpr float Left  = 36.f;
-constexpr float Width = 688.f;
-
-struct FormatSelection
+auto ink_color     = ui::Color{ 0x182824ff };
+auto green_color   = ui::Color{ 0x25705aff };
+auto txt_cfg       = ui::TextConfig{ .family = "Source Code Pro" };
+auto check_box_cfg = ui::CheckBoxConfig
 {
-  ui::TextStyleRanges* styles;
-  uint2                bytes;
+  .thickness  = 2,
+  .inset      = 2,
+  .color      = green_color,
+  .text_size  = 16,
+  .text_color = ink_color,
 };
-
-auto reserve_slider(StringID id, std::string_view label, float2 pos, float& value) -> uint
-{
-  static auto const config = ui::SliderConfig{
-    .bar_color = Border,
-    .bar_hover_color = 0xadbfb6ff,
-    .progress_color = Green,
-    .rounding = true,
-    .draw_cfg = ui::SliderConfig::CircleKnob(4.f, 7.f, Green, 0x3d8d74ff),
-  };
-  ui::slider(id, pos.x, pos.y + 19.f, 316.f, 20.f, 0.f, 10.f, value, config);
-  auto const count = static_cast<uint>(std::lround(value));
-  auto const caption = std::format("{}   {}", label, count);
-  ui::text(caption, pos, 15.f, Ink);
-  return count;
-}
-
-void draw_field_border(float2 pos, float2 extent, ui::TextInputResult const& result)
-{
-  if (result.selection)
-    ui::rectangle(result.selection->left_top(), result.selection->right_bottom(), Selection);
-  for (auto const& line : result.selection_lines)
-    ui::rectangle(line.left_top(), line.right_bottom(), Selection);
-  ui::rectangle(pos, pos + extent, result.is_actived ? Green : Border, result.is_actived ? 2.f : 1.f, 6.f);
-}
-
-}
 
 void TextInputWindow::draw() noexcept
 {
-  static auto const input_font = ui::TextConfig{ .family = "Source Code Pro" };
-  static auto block = false;
-  static auto blink = true;
-  static auto wrap = false;
-  static auto color = Green;
-  static auto left_reserve = 0.f;
-  static auto right_reserve = 0.f;
-  static auto top_reserve = 0.f;
-  static auto bottom_reserve = 0.f;
-  static auto single = std::string{
-    "The lantern went out at midnight. Follow the long line to see how the caret and its neighbors scroll into view."
-  };
-  static auto multi = std::string{
-    "The first line is deliberately long. Use Right and Ctrl+Right to reveal text beyond the edge.\n"
-    "The next line has room for a short note.\n"
-    "Use Up and Down to reveal neighboring rows.\n"
-    "Try Shift+Arrow or drag across a passage.\n"
-    "Inline IME works here too. 中文 / 日本語\n"
-    "The cursor scrolls with the selected shape.\n"
-    "Select a different caret color above.\n"
-    "The last row lets you test the bottom edge."
-  };
-  static auto single_styles = ui::TextStyleRanges{};
-  static auto multi_styles  = ui::TextStyleRanges{};
-  static auto selection     = std::optional<FormatSelection>{};
-  static auto const checkbox = ui::CheckBoxConfig{
-    .thickness = 2.f, .inset = 2.f, .color = Green,
-    .text_size = 16.f, .text_color = Ink,
-  };
+  ui::set_background(0xf5f8f7ff);
+  ui::draw_on_title_bar([](float2) { ui::text("text input test", { 13, 7 }, 15.f, ink_color); });
 
-  ui::set_background(Background);
-  ui::draw_on_title_bar([](float2) { ui::text("TK UI", { 13, 7 }, 15.f, Ink); });
-  ui::text("Text input playground", { Left, 23 }, 34.f, Ink);
-  ui::text("Use arrow keys to see how much surrounding text stays visible.", { Left, 69 }, 17.f, Muted);
-  ui::check_box("block", "Block caret", { Left, 106 }, block, checkbox);
-  ui::check_box("blink", "Blink", { 183, 106 }, blink, checkbox);
-  ui::check_box("wrap", "Wrap lines", { 275, 106 }, wrap, checkbox);
-  ui::text("Caret color", { 439, 106 }, 16.f, Ink);
-  auto swatch = [&](StringID id, float x, ui::Color tint)
+  constexpr auto heading_gap  = 8.f;
+  constexpr auto section_gap  = 20.f;
+  constexpr auto checkbox_gap = 16.f;
+  constexpr auto button_gap   = 8.f;
+  constexpr auto button_pad   = float2{ 12, 6 };
+  constexpr auto button_size  = 15.f;
+  constexpr auto field_gap    = 16.f;
+  constexpr auto single_size  = float2{ 688, 51 };
+  constexpr auto multi_size   = float2{ 688, 141 };
+
+  auto pos = float2{ 24, 24 };
+
+  //
+  // draw text properties selection part
+  //
+  pos.y += ui::text("Set text properties", pos, 16, ink_color, txt_cfg).extent.y + heading_gap;
+
+  auto tmp_pos = pos;
+  auto ext     = ui::check_box("Block caret", "Block caret", tmp_pos, _use_block_caret, check_box_cfg);
+  tmp_pos.x   += ext.x + checkbox_gap;
+  tmp_pos.x   += ui::check_box("Blink caret", "Blink caret", tmp_pos, _use_blink_caret, check_box_cfg).x + checkbox_gap;
+  ui::check_box("Wrap text", "Wrap text", tmp_pos, _use_wrap_text, check_box_cfg);
+  pos.y       += ext.y + section_gap;
+
+  //
+  // text font style change part
+  //
+  pos.y += ui::text("Set font style", pos, 16, ink_color, txt_cfg).extent.y + heading_gap;
+  tmp_pos = pos;
+
+  static constexpr auto button_texts = std::array<Tuple<StringID, std::string_view, ui::FontStyle>, 4>
   {
-    auto const pos = float2{ x, 105 };
-    auto const extent = float2{ 24, 20 };
-    if (ui::button(id, pos.x, pos.y, extent.x, extent.y, tint, tint)) color = tint;
-    if (color == tint) ui::rectangle(pos - float2{ 3 }, pos + extent + float2{ 3 }, Ink, 1.f);
+    {
+      { "font style regular",     "regular",     ui::FontStyle::regular     },
+      { "font style bold",        "bold",        ui::FontStyle::bold        },
+      { "font style italic",      "italic",      ui::FontStyle::italic      },
+      { "font style bold italic", "bold italic", ui::FontStyle::italic_bold },
+    }
   };
-  swatch("green", 554.f, Green);
-  swatch("blue", 592.f, Blue);
-  swatch("red", 630.f, Red);
 
-  auto const left = reserve_slider("left reserve", "Left characters", { Left, 146 }, left_reserve);
-  auto const right = reserve_slider("right reserve", "Right characters", { 407, 146 }, right_reserve);
-  auto const top = reserve_slider("top reserve", "Rows above", { Left, 195 }, top_reserve);
-  auto const bottom = reserve_slider("bottom reserve", "Rows below", { 407, 195 }, bottom_reserve);
+  auto extent = float2{};
+  for (auto const& txt : button_texts)
+    extent = max(ui::text(txt.get<1>(), button_size).extent, extent);
+  extent += button_pad * 2.f;
 
-  ui::text("Selection style", { Left, 248 }, 16.f, Ink);
-  auto const style_extent = float2{ 84, 28 };
-  auto const style_areas  = std::array
+  _focus_retaining_areas.reserve(button_texts.size());
+  for (auto const& txt : button_texts)
   {
-    Rect{ 160.f, 242.f, style_extent }, Rect{ 249.f, 242.f, style_extent },
-    Rect{ 338.f, 242.f, style_extent }, Rect{ 427.f, 242.f, style_extent },
-  };
-  auto style_button = [&](StringID id, StringLiteral label, Rect area, ui::FontStyle style)
+    if (_focus_retaining_areas.size() != button_texts.size())
+      _focus_retaining_areas.emplace_back(tmp_pos, tmp_pos + extent);
+    // click button then change the selection text font style
+    if (ui::button_text(txt.get<0>(), txt.get<1>(), tmp_pos, extent, button_size, ink_color, 0xe2ebe7ff, 0xd1dfd8ff, 0xc6d4ceff))
+    {
+      auto style = txt.get<2>();
+      if (style == ui::FontStyle::regular)
+        _selected_style_ranges->clear(_selected_bytes);
+      else
+        _selected_style_ranges->set(_selected_bytes, style);
+    }
+    tmp_pos.x += extent.x + button_gap;
+  }
+  pos.y += extent.y + section_gap;
+
+  //
+  // draw text input
+  //
+  auto txt_input_opt = ui::TextInputOptions
   {
-    if (!ui::button_text(id, label, area.left_top(), style_extent, 15, Ink, 0xe2ebe7ff, 0xd1dfd8ff, Border) || !selection)
-      return;
-
-    if (style == ui::FontStyle::regular)
-      selection->styles->clear(selection->bytes);
-    else
-      selection->styles->set(selection->bytes, style);
-  };
-  style_button("format regular",     "Regular",     style_areas[0], ui::FontStyle::regular);
-  style_button("format bold",        "Bold",        style_areas[1], ui::FontStyle::bold);
-  style_button("format italic",      "Italic",      style_areas[2], ui::FontStyle::italic);
-  style_button("format bold italic", "Bold Italic", style_areas[3], ui::FontStyle::italic_bold);
-
-  auto caret_color = color;
-  if (block) caret_color.a *= .4f;
-  auto const options = ui::TextInputOptions{
-    .padding = { 12.f, 8.f },
-    .caret = ui::TextCaretConfig{ .style = block ? ui::TextCaretStyle::block : ui::TextCaretStyle::line,
-      .color = caret_color, .blink = blink },
-    .caret_reserve = { .left = left, .right = right, .top = top, .bottom = bottom },
-    .focus_retaining_areas = style_areas,
+    .padding = { 14, 10 },
+    .caret   = ui::TextCaretConfig
+    {
+      .style = _use_block_caret ? ui::TextCaretStyle::block : ui::TextCaretStyle::line,
+      .color = green_color,
+      .blink = _use_blink_caret,
+    },
+    .caret_reserve         = {},
+    .focus_retaining_areas = _focus_retaining_areas,
   };
 
-  auto const single_pos = float2{ Left, 314 };
-  auto const single_extent = float2{ Width, 47 };
-  ui::text("Single line", { Left, 289 }, 17.f, Ink);
-  ui::rectangle(single_pos, single_pos + single_extent, White, 0.f, 6.f);
-  auto const single_result = ui::text_input(single_pos, single_extent, 20.f, Ink, single, input_font, single_styles, options);
-  draw_field_border(single_pos, single_extent, single_result);
+  auto draw_txt_input_res = [](StringID border_id, float2 pos, float2 extent, ui::TextInputResult const& res)
+  {
+    if (res.selection)
+      ui::rectangle(res.selection->left_top(), res.selection->right_bottom(), 0x91d2bb75);
+    for (auto const& line : res.selection_lines)
+      ui::rectangle(line.left_top(), line.right_bottom(), 0x91d2bb75);
+    auto const focus        = static_cast<float>(ui::ping_pong(border_id, res.is_actived, 200'000));
+    auto const border_color = ui::lerp(0xc6d4ceff, green_color, focus);
+    ui::rectangle(pos, pos + extent, border_color, 1.f + focus, 6.f);
+  };
 
-  auto const multi_pos = float2{ Left, 402 };
-  auto const multi_extent = float2{ Width, 137 };
-  ui::text("Multiline", { Left, 377 }, 17.f, Ink);
-  ui::rectangle(multi_pos, multi_pos + multi_extent, White, 0.f, 6.f);
-  auto const multi_result = ui::text_area(multi_pos, multi_extent, 20.f, Ink, multi, input_font, multi_styles, wrap, options);
-  draw_field_border(multi_pos, multi_extent, multi_result);
+  auto single_res = ui::text_input(pos, single_size, 20, ink_color, _single_str, txt_cfg, _single_style_ranges, txt_input_opt);
+  draw_txt_input_res("single-line focus border", pos, single_size, single_res);
+  pos.y += single_size.y + field_gap;
 
-  selection.reset();
-  if (multi_result.selection_bytes)
-    selection = FormatSelection{ &multi_styles, *multi_result.selection_bytes };
-  else if (!multi_result.is_actived && single_result.selection_bytes)
-    selection = FormatSelection{ &single_styles, *single_result.selection_bytes };
+  auto multi_res = ui::text_area(pos, multi_size, 20, ink_color, _multi_str, txt_cfg, _multi_style_ranges, _use_wrap_text, txt_input_opt);
+  draw_txt_input_res("multiline focus border", pos, multi_size, multi_res);
+
+  if (multi_res.selection_bytes)
+  {
+    _selected_style_ranges = &_multi_style_ranges;
+    _selected_bytes        = multi_res.selection_bytes.value();
+  }
+  else if (!multi_res.is_actived && single_res.selection_bytes)
+  {
+    _selected_style_ranges = &_single_style_ranges;
+    _selected_bytes        = single_res.selection_bytes.value();
+  }
 }
