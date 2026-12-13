@@ -743,15 +743,21 @@ void UIContext::add_title_bar() noexcept
   draw_title_bar = false;
 }
 
-auto UIContext::get_id(StringID name) const noexcept -> size_t
+template <typename... Parts>
+auto UIContext::scoped_id(Parts... parts) const noexcept -> size_t
 {
   // pushed ids already contain the window handle, so the top of the stack is a full seed
   if (!_id_stack.empty())
-    return hash(_id_stack.back(), name);
+    return hash(_id_stack.back(), parts...);
   // Use the scoped window name until auto-size measurement creates its HWND.
   if (!_wnd_ctx->handle)
-    return hash(_wnd_ctx->owner, _wnd_ctx->name, name);
-  return hash(_wnd_ctx->handle, name);
+    return hash(_wnd_ctx->owner, _wnd_ctx->name, parts...);
+  return hash(_wnd_ctx->handle, parts...);
+}
+
+auto UIContext::get_id(StringID name) const noexcept -> size_t
+{
+  return scoped_id(name);
 }
 
 void UIContext::push_id(StringID name) noexcept
@@ -768,9 +774,17 @@ void UIContext::pop_id() noexcept
 
 auto UIContext::generic_id(StringID name) noexcept -> size_t
 {
-  auto id = get_id(name);
-  err_if(_ids.contains(id), "cannot duplicate id");
-  _ids.emplace(id);
+  return register_id(get_id(name));
+}
+
+auto UIContext::generic_id(StringID kind, StringLiteral label) noexcept -> size_t
+{
+  return register_id(scoped_id(kind, label.id()));
+}
+
+auto UIContext::register_id(size_t id) noexcept -> size_t
+{
+  err_if(!_ids.emplace(id).second, "cannot duplicate id");
   return id;
 }
 

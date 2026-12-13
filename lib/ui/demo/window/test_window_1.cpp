@@ -10,18 +10,9 @@ import tk.ui;
 import tk.ui.demo.window.font_select_window;
 import tk.ui.demo.window.test_window_2;
 import tk.ui.demo.window.text_input_window;
+import tk.ui.pen;
 
 using namespace tk;
-
-auto draw_glyph_cache_progress(float2 pos) noexcept -> float2
-{
-  auto ext = float2{};
-  auto const progress = ui::glyph_cache_progress();
-  if (progress.state == ui::GlyphCacheState::idle) return {};
-  if (progress.state == ui::GlyphCacheState::generating) 
-    ext = ui::text(std::format("  |  Pregenerating glyphs {}%", 100 * progress.completed / progress.total), pos, 12, 0x172033ff).extent;
-  return ext;
-}
 
 void TestWindow1::draw() noexcept
 {
@@ -36,20 +27,21 @@ void TestWindow1::draw() noexcept
   });
 
   // draw fps on title bar
-  ui::draw_on_title_bar([&](float2 extent)
+  ui::draw_on_title_bar([this](float2 extent)
   {
-    auto constexpr font_size = 12.f;
-    auto pos = float2{ 8, (extent.y - font_size) / 2 };
-    pos.x += ui::text(fps_text, pos, font_size, 0x000000ff).extent.x;
-    draw_glyph_cache_progress(pos);
+    auto pen = ui::Pen{{ .origin = { 8, (extent.y - 12) / 2 }, .heading = { .size = 12 } }};
+    pen.draw_on_sameline().draw_heading(fps_text);
+
+    auto const progress = ui::glyph_cache_progress();
+    if (progress.state == ui::GlyphCacheState::generating)
+      pen.draw_heading(std::format("| Pregenerating glyphs {}%", 100 * progress.completed / progress.total));
   });
 
   // start positiont for drawing
-  auto pen     = float2{ 5, 5 };
-  auto padding = float2{ 5, 5 };
+  auto pen = ui::Pen{};
 
   // fullscreen test feature
-  pen.y += ui::text("Press F11 to switch between fullscreen window and normal window.", pen, 24, 0x000000ff).extent.y;
+  pen.draw_heading("Press F11 to switch between fullscreen window and normal window.");
   if (ui::get_key(ui::Key::F11).is_down())
   {
     if (ui::is_fullscreen_window())
@@ -57,28 +49,11 @@ void TestWindow1::draw() noexcept
     else
       ui::fullscreen_window();
   }
-  pen.y += padding.y;
-
-  auto check_box_cfg = ui::CheckBoxConfig
-  {
-    .color             = 0x2563ebff,
-    .hover_color       = 0x3b82f6ff,
-    .hover_inner_color = 0x3b82f6ff,
-    .click_color       = 0x1d4ed8ff,
-    .click_inner_color = 0x1d4ed8ff,
-    .text_size         = 16,
-    .text_color        = 0x000000ff,
-  };
 
   // display test window 2
-  pen.y += ui::check_box("check box - test window 2", "Display test window 2", pen, test_window_2.is_shown(), check_box_cfg).y;
-  pen.y += padding.y;
-
-  // display font select window
-  pen.y += ui::check_box("check box - font select window", "Display font select window", pen, font_select_window.is_shown(), check_box_cfg).y;
-  pen.y += padding.y;
-
-  ui::check_box("check box - text input window", "Display text input window", pen, text_input_window.is_shown(), check_box_cfg);
+  pen.draw_check_box("Display test window 2",      test_window_2.is_shown())
+     .draw_check_box("Display font select window", font_select_window.is_shown())
+     .draw_check_box("Display text input window",  text_input_window.is_shown());
 
   if (!is_confirm_window_closed) close_confirm_window();
 }
@@ -101,10 +76,10 @@ void TestWindow1::close_confirm_window() noexcept
 
   ui::set_background(0xffffffff);
 
-  auto pos = float2{ 16, 20 };
-  pos.y += ui::text("Pregenerating glyphs.... still close window?", pos, 20, 0x334155ff).extent.y + 5;
-  auto const no  = ui::button_text("confirm - No", "No", pos, { 128, 32 }, 15, 0xffffffff, 0x2563ebff, 0x1d4ed8ff, 0x1e40afff);
-  auto const yes = ui::button_text("confirm - Yes", "Yes", { pos.x + 128 + 5, pos.y }, { 128, 32 }, 15, 0x172033ff, 0xe2e8f0ff, 0xcbd5e1ff, 0x94a3b8ff);
+  auto pen = ui::Pen{};
+  pen.draw_heading("Pregenerating glyphs.... still close window?");
+
+  auto const [no, yes] = pen.draw_buttons({ "No", "Yes" }, ui::Pen::Alignment::space_between);
   ui::end_sub();
 
   if (yes || no) is_confirm_window_closed = true;

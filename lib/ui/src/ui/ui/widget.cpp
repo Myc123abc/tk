@@ -106,8 +106,8 @@ auto button(StringID name, float x, float y, float width, float height, bool blo
   return button(ui::g_ctx.generic_id(name), x, y, width, height, blocks_window_move);
 }
 
-auto button(
-  StringID name,
+static auto draw_button(
+  size_t   id,
   float    x,
   float    y,
   float    width,
@@ -116,7 +116,6 @@ auto button(
   Color    hover_color,
   Color    click_color) noexcept -> ButtonState
 {
-  auto id    = ui::g_ctx.generic_id(name);
   auto state = button(id, x, y, width, height);
 
   auto value = ui::g_ctx.ping_pong(state.hovered, id, 0, 20'000);
@@ -133,8 +132,14 @@ auto button(
   return state;
 }
 
-auto button_text(
-  StringID      name,
+auto button(StringID name, float x, float y, float width, float height,
+            Color color, Color hover_color, Color click_color) noexcept -> ButtonState
+{
+  return draw_button(g_ctx.generic_id(name), x, y, width, height, color, hover_color, click_color);
+}
+
+static auto draw_text_button(
+  size_t        id,
   StringLiteral label,
   float2        pos,
   float2        extent,
@@ -144,10 +149,24 @@ auto button_text(
   Color         hover_color,
   Color         click_color) noexcept -> ButtonState
 {
-  auto const state       = button(name, pos.x, pos.y, extent.x, extent.y, color, hover_color, click_color);
+  auto const state       = draw_button(id, pos.x, pos.y, extent.x, extent.y, color, hover_color, click_color);
   auto const text_extent = text(label, text_size).extent;
   text(label, pos + (extent - text_extent) * .5f, text_size, text_color);
   return state;
+}
+
+auto button_text(StringID name, StringLiteral label, float2 pos, float2 extent,
+                 float text_size, Color text_color, Color color, Color hover_color, Color click_color) noexcept -> ButtonState
+{
+  return draw_text_button(g_ctx.generic_id(name), label, pos, extent, text_size,
+                          text_color, color, hover_color, click_color);
+}
+
+auto button_text(StringLiteral label, float2 pos, float2 extent, float text_size,
+                 Color text_color, Color color, Color hover_color, Color click_color) noexcept -> ButtonState
+{
+  return draw_text_button(g_ctx.generic_id("tk::ui::button_text", label), label, pos, extent,
+                          text_size, text_color, color, hover_color, click_color);
 }
 
 auto button(
@@ -203,20 +222,35 @@ auto button(
   return state;
 }
 
-auto check_box(StringID name, float2 pos, float extent, bool& is_checked, CheckBoxConfig const& cfg) noexcept -> bool
+static auto update_check_box(size_t id, float2 pos, float extent, bool& is_checked, CheckBoxConfig const& cfg) noexcept -> bool
 {
-  auto state = button(name, pos.x, pos.y, extent, extent);
+  auto state = button(id, pos.x, pos.y, extent, extent);
   if (state) is_checked = !is_checked;
   draw_check_box(pos, extent, cfg.color, is_checked, state, cfg);
   return is_checked;
 }
 
-auto check_box(StringID name, StringLiteral label, float2 pos, bool& is_checked, CheckBoxConfig const& cfg) noexcept -> float2
+auto check_box(StringID name, float2 pos, float extent, bool& is_checked, CheckBoxConfig const& cfg) noexcept -> bool
+{
+  return update_check_box(g_ctx.generic_id(name), pos, extent, is_checked, cfg);
+}
+
+static auto draw_labeled_check_box(size_t id, StringLiteral label, float2 pos, bool& is_checked, CheckBoxConfig const& cfg) noexcept -> float2
 {
   auto text_extent = ui::text(label, cfg.text_size).extent;
-  check_box(name, pos, text_extent.y, is_checked, cfg);
+  update_check_box(id, pos, text_extent.y, is_checked, cfg);
   ui::text(label, pos + float2{ text_extent.y + cfg.text_spacing, 0 }, cfg.text_size, cfg.text_color);
   return { text_extent.y + cfg.text_spacing + text_extent.x, text_extent.y };
+}
+
+auto check_box(StringID name, StringLiteral label, float2 pos, bool& is_checked, CheckBoxConfig const& cfg) noexcept -> float2
+{
+  return draw_labeled_check_box(g_ctx.generic_id(name), label, pos, is_checked, cfg);
+}
+
+auto check_box(StringLiteral label, float2 pos, bool& is_checked, CheckBoxConfig const& cfg) noexcept -> float2
+{
+  return draw_labeled_check_box(g_ctx.generic_id("tk::ui::check_box", label), label, pos, is_checked, cfg);
 }
 
 auto SliderConfig::CircleKnob(float bar_thickness, float radius, Color color, Color hover_color) noexcept -> DrawConfig

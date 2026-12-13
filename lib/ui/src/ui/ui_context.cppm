@@ -103,6 +103,7 @@ public:
   void render_on(float x, float y, std::move_only_function<void()>&& func) noexcept;
 
   auto generic_id(StringID name) noexcept -> size_t;
+  auto generic_id(StringID kind, StringLiteral label) noexcept -> size_t;
   auto get_id(StringID name) const noexcept -> size_t;
   void push_id(StringID name) noexcept;
   void pop_id() noexcept;
@@ -157,6 +158,10 @@ private:
   void window_shadow_wireframe_process(WindowContext& wnd_ctx, renderer::Window const& wnd, Rect scissor_rect) noexcept;
 
 private:
+  template <typename... Parts>
+  auto scoped_id(Parts... parts) const noexcept -> size_t;
+  auto register_id(size_t id) noexcept -> size_t;
+
   //
   // misc
   //

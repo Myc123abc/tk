@@ -65,6 +65,11 @@ auto button_text(
   Color         hover_color,
   Color         click_color = {}) noexcept -> ButtonState;
 
+// Derive the ID from the label and widget kind within the current ID scope.
+auto button_text(StringLiteral label, float2 pos, float2 extent, float text_size,
+                 Color text_color, Color color, Color hover_color,
+                 Color click_color = {}) noexcept -> ButtonState;
+
 /**
  * draw a button, can draw an icon in the center of button
  * default have a color lerp animation when cursor hover on button and leave on it
@@ -116,6 +121,9 @@ auto check_box(StringID name, float2 pos, float extent, bool& is_checked, CheckB
  * @return extent of the checkbox and label
  */
 auto check_box(StringID name, StringLiteral label, float2 pos, bool& is_checked, CheckBoxConfig const& cfg = {}) noexcept -> float2;
+
+// Derive the ID from the label and widget kind within the current ID scope.
+auto check_box(StringLiteral label, float2 pos, bool& is_checked, CheckBoxConfig const& cfg = {}) noexcept -> float2;
 
 struct SliderConfig
 {
