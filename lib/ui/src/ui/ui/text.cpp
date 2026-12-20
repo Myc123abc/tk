@@ -19,6 +19,7 @@ import tk.string_id;
 import tk.ui.context;
 import tk.ui.text.engine;
 import tk.ui.text.font;
+import tk.ui.text.glyph_cacher;
 import tk.ui.text.ideographs;
 import tk.error_handling;
 import tk.unicode;
@@ -167,30 +168,34 @@ auto get_text_bounding_rect(StringLiteral text, float size, TextConfig const& cf
 
 namespace {
 
-void queue_glyph_cache_generation(std::string_view path, std::string_view chars, bool shape_text, std::string_view language = {}) noexcept
+auto load_cache_font(std::string_view path) noexcept -> std::optional<FontInfo>
 {
-  err_if(chars.empty(), "chars is empty for generating glyphs cache");
-
+  // Readers still need the font registered for on-demand rendering.
   auto font = load_font(std::string{ path });
   err_if(!font, "failed to load font {} for glyph cache generation", path);
-
-  g_text_engine.cache_glyphs(chars, font->family, font->style, shape_text, language);
+  if (!g_glyph_cacher.writable()) return {};
+  return std::move(*font);
 }
 
 }
 
 void generate_glyphs_cache(std::string_view path, std::string_view chars, std::string_view language) noexcept
 {
-  queue_glyph_cache_generation(path, chars, true, language);
+  err_if(chars.empty(), "chars is empty for generating glyphs cache");
+  if (auto font = load_cache_font(path))
+    g_text_engine.cache_glyphs(chars, font->family, font->style, true, language);
 }
 
 void generate_glyphs_cache(std::string_view path, std::span<uint8> chars, std::string_view language) noexcept
 {
-  generate_glyphs_cache(path, std::string{ chars.begin(), chars.end() }, language);
+  generate_glyphs_cache(path, std::string_view{ reinterpret_cast<char const*>(chars.data()), chars.size() }, language);
 }
 
 void generate_glyphs_cache(std::string_view path, std::span<Language const> langs) noexcept
 {
+  err_if(langs.empty(), "langs is empty for generating glyphs cache");
+  auto font = load_cache_font(path);
+  if (!font) return;
   auto chars = std::string{};
 
   for (auto lang : langs)
@@ -231,7 +236,7 @@ void generate_glyphs_cache(std::string_view path, std::span<Language const> lang
       err_if(true, "unsupport language for generating glyphs cache");
     }
   }
-  queue_glyph_cache_generation(path, chars, false);
+  g_text_engine.cache_glyphs(chars, font->family, font->style, false, {});
 }
 
 auto glyph_cache_progress() noexcept -> GlyphCacheProgress

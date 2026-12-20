@@ -24,8 +24,10 @@ public:
   void destroy() noexcept;
 
   void associate(HANDLE handle) noexcept;
-  void read(HANDLE handle, std::span<uint8> data) noexcept;
+  void lock_file(HANDLE handle, bool exclusive) noexcept;
+  void read(HANDLE handle, std::span<uint8> data, uint64 offset = 0) noexcept;
   void write(HANDLE handle, std::span<uint8 const> data, uint64 offset = 0) noexcept;
+  void write(HANDLE handle, std::vector<uint8> data, uint64 offset = 0) noexcept;
 
   struct Awaiter
   {
@@ -51,6 +53,7 @@ private:
 private:
   enum class Operation : uint8
   {
+    lock,
     read,
     write,
   };

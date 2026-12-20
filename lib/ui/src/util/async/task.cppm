@@ -57,7 +57,13 @@ public:
   {
     if (_handle)
     {
-      err_if(!_handle.done(), "failed to reset Task because of uncompleted coroutine");
+      // A poll can observe completion before final_suspend has released the
+      // promise mutex. Wait for its last access before destroying the frame.
+      {
+        auto& promise = _handle.promise();
+        auto lock = std::lock_guard{ promise.mutex };
+        err_if(!promise.completed.load(std::memory_order_relaxed), "Cannot reset an unfinished task");
+      }
       _handle.destroy();
       _handle = {};
     }
@@ -137,10 +143,10 @@ public:
       auto  handle  = std::coroutine_handle<>{};
       {
         auto lock = std::lock_guard{ promise.mutex };
-        promise.completed.store(true, std::memory_order_release);
         handle = std::exchange(promise.continuation, {});
+        promise.completed.store(true, std::memory_order_release);
+        promise.cv.notify_all();
       }
-      promise.cv.notify_all();
       return handle ? handle : std::noop_coroutine();
     }
 

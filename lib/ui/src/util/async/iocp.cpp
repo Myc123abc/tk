@@ -7,6 +7,8 @@ module;
 #include <cassert>
 #include <coroutine>
 #include <span>
+#include <utility>
+#include <vector>
 
 #include <windows.h>
 
@@ -21,10 +23,9 @@ namespace tk {
 
 namespace {
 
-auto get_win32_err_msg() noexcept -> std::string
+auto get_win32_err_msg(DWORD err) noexcept -> std::string
 {
   auto buf = LPVOID{};
-  auto err = GetLastError();
   if (FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
     NULL, err, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), reinterpret_cast<LPWSTR>(&buf), 0, NULL))
   {
@@ -35,12 +36,17 @@ auto get_win32_err_msg() noexcept -> std::string
   return "Failed to format message";
 }
 
+void fail_win32(char const* operation, DWORD err = GetLastError()) noexcept
+{
+  err_if(true, "Failed to {} (Win32 {}): {}", operation, err, get_win32_err_msg(err));
+}
+
 }
 
 void IOCP::init() noexcept
 {
   _iocp     = CreateIoCompletionPort(INVALID_HANDLE_VALUE, nullptr, 0, 0);
-  err_if(!_iocp, "Failed to create IOCP handle");
+  if (!_iocp) fail_win32("create IOCP handle");
   _stopping = false;
   _thread   = std::thread(&IOCP::main, this);
 }
@@ -53,10 +59,11 @@ void IOCP::destroy() noexcept
     _stopping = true;
   }
 
-  err_if(!PostQueuedCompletionStatus(_iocp, 0, 0, nullptr),
-    "Failed to stop IOCP completion thread: {}", get_win32_err_msg());
+  if (!PostQueuedCompletionStatus(_iocp, 0, 0, nullptr))
+    fail_win32("stop IOCP completion thread");
   _thread.join();
-  err_if(!CloseHandle(_iocp), "Failed to close IOCP handle: {}", get_win32_err_msg());
+  if (!CloseHandle(_iocp))
+    fail_win32("close IOCP handle");
   _iocp = INVALID_HANDLE_VALUE;
 }
 
@@ -70,7 +77,7 @@ void IOCP::main() noexcept
     {
       auto const err = GetLastError();
       exit_if(err == ERROR_ABANDONED_WAIT_0, "IOCP was closed unexpectedly");
-      exit("Failed to get IOCP completion result. {}", get_win32_err_msg());
+      exit("Failed to get IOCP completion result: {}", get_win32_err_msg(err));
     }
 
     for (auto i = 0; i < cnt; ++i)
@@ -89,13 +96,15 @@ void IOCP::process(OVERLAPPED_ENTRY const& entry) noexcept
   assert(_records.contains(record->file));
 
   auto transferred = DWORD{};
-  err_if(!GetOverlappedResult(record->file, &record->overlapped, &transferred, FALSE),
-    "Failed to get overlapped result : {}", get_win32_err_msg());
+  if (!GetOverlappedResult(record->file, &record->overlapped, &transferred, FALSE))
+    fail_win32("get overlapped result");
   err_if(transferred != entry.dwNumberOfBytesTransferred,
     "IOCP transferred-byte count does not match the overlapped result");
   err_if(transferred > record->pending_size,
     "IOCP transferred more bytes than requested");
-  err_if(transferred == 0, "IOCP operation completed without making progress");
+  // Lock requests complete with zero bytes and never need another chunk.
+  err_if(record->operation != Operation::lock && transferred == 0,
+    "IOCP operation completed without making progress");
 
   record->offset += transferred;
   if (record->offset == record->size)
@@ -128,8 +137,12 @@ void IOCP::submit(Record& record) noexcept
   auto const succeeded = record.operation == Operation::read
     ? ReadFile(record.file, data, record.pending_size, nullptr, &record.overlapped)
     : WriteFile(record.file, data, record.pending_size, nullptr, &record.overlapped);
-  err_if(!succeeded && GetLastError() != ERROR_IO_PENDING,
-    "Failed to start asynchronous file operation : {}", get_win32_err_msg());
+  if (!succeeded)
+  {
+    auto const err = GetLastError();
+    if (err != ERROR_IO_PENDING)
+      fail_win32("start asynchronous file operation", err);
+  }
 }
 
 void IOCP::associate(HANDLE handle) noexcept
@@ -137,11 +150,27 @@ void IOCP::associate(HANDLE handle) noexcept
   assert(handle != nullptr && handle != INVALID_HANDLE_VALUE);
   auto lock = std::lock_guard{ _mutex };
   err_if(_stopping, "Cannot associate a file handle with IOCP while stopping");
-  err_if(CreateIoCompletionPort(handle, _iocp, 0, 0) != _iocp,
-    "Failed to associate handle with IOCP : {}", get_win32_err_msg());
+  if (CreateIoCompletionPort(handle, _iocp, 0, 0) != _iocp)
+    fail_win32("associate handle with IOCP");
 }
 
-void IOCP::read(HANDLE handle, std::span<uint8> data) noexcept
+void IOCP::lock_file(HANDLE handle, bool exclusive) noexcept
+{
+  auto lock = std::lock_guard{ _mutex };
+  err_if(_stopping, "Cannot submit an IOCP lock while stopping");
+  assert(!_records.contains(handle));
+  auto& record     = _records[handle];
+  record.file      = handle;
+  record.operation = Operation::lock;
+  if (!LockFileEx(handle, exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0, 0, MAXDWORD, MAXDWORD, &record.overlapped))
+  {
+    auto const err = GetLastError();
+    if (err != ERROR_IO_PENDING)
+      fail_win32("start asynchronous file lock", err);
+  }
+}
+
+void IOCP::read(HANDLE handle, std::span<uint8> data, uint64 offset) noexcept
 {
   assert(handle != nullptr && handle != INVALID_HANDLE_VALUE);
   auto lock = std::lock_guard{ _mutex };
@@ -150,16 +179,22 @@ void IOCP::read(HANDLE handle, std::span<uint8> data) noexcept
   if (data.empty())
     return;
 
-  auto& record     = _records[handle];
-  record.file      = handle;
-  record.size      = data.size();
-  record.operation = Operation::read;
-  record.read_buf  = data;
+  auto& record       = _records[handle];
+  record.file        = handle;
+  record.size        = data.size();
+  record.operation   = Operation::read;
+  record.read_buf    = data;
+  record.file_offset = offset;
 
   submit(record);
 }
 
 void IOCP::write(HANDLE handle, std::span<uint8 const> data, uint64 offset) noexcept
+{
+  write(handle, std::vector<uint8>(data.begin(), data.end()), offset);
+}
+
+void IOCP::write(HANDLE handle, std::vector<uint8> data, uint64 offset) noexcept
 {
   assert(handle != nullptr && handle != INVALID_HANDLE_VALUE);
   auto lock = std::lock_guard{ _mutex };
@@ -173,7 +208,7 @@ void IOCP::write(HANDLE handle, std::span<uint8 const> data, uint64 offset) noex
   record.size        = data.size();
   record.file_offset = offset;
   record.operation   = Operation::write;
-  record.write_buf.assign(data.begin(), data.end());
+  record.write_buf   = std::move(data);
 
   submit(record);
 }

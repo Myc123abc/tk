@@ -1,8 +1,10 @@
 module;
 
 #include <cassert>
+#include <span>
 #include <coroutine>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <unordered_map>
 #include <unordered_set>
@@ -16,6 +18,8 @@ import tk.binary_file_format;
 import tk.compressor;
 import tk.error_handling;
 import tk.file_system;
+import tk.flag;
+import tk.base;
 import tk.string_id;
 
 namespace tk::ui {
@@ -28,6 +32,16 @@ constexpr auto Write_Batch_Size        = 256uz;
 constexpr auto Recent_Glyph_Byte_Limit = 16uz * 1024 * 1024;
 constexpr auto Preload_Decode_Workers  = 4uz;
 
+auto open_cache_file() noexcept
+{
+  // Keep write access for the lifetime of the first process's handle.
+  auto opened = g_file_sys.open(Cache_Path, File::Access::read | File::Access::write, File::Share::read);
+  if (!opened && opened.error().is<FileLoadError::open_failed>() &&
+      opened.error().get<FileLoadError::open_failed>().sharing_violation)
+    return g_file_sys.open(Cache_Path, File::Access::read, File::Share::read | File::Share::write);
+  return opened;
+}
+
 auto retained_bytes(GlyphCacheField const& glyph) noexcept -> std::size_t
 {
   return sizeof(GlyphCacheField) + glyph.pixels->capacity();
@@ -37,21 +51,26 @@ auto retained_bytes(GlyphCacheField const& glyph) noexcept -> std::size_t
 
 void GlyphCacher::init() noexcept
 {
+  auto opened = open_cache_file();
+  if (!opened)
+    opened.error().visit
+    (
+      [](FileLoadError::unexist) { err_if(true, "Glyph cache disappeared during read-only open"); },
+      [](FileLoadError::open_failed const& error) { err_if(true, error.message); }
+    );
+  _file = *opened;
   _preload_task = preload();
 }
 
 auto GlyphCacher::preload() noexcept -> Task<>
 {
-  auto opened = g_file_sys.open(Cache_Path);
-  if (!opened)
-    opened.error().visit(
-      [](FileLoadError::unexist) { err_if(true, "Glyph cache path '{}' could not be found", Cache_Path.view()); },
-      [](FileLoadError::open_failed const& error) { err_if(true, error.message); }
-    );
-  _file = co_await (*opened)->async_read();
-  if (_file->size())
+  auto compressed = std::vector<uint8>{};
   {
-    auto const compressed = std::span<uint8 const>{ _file->data(), _file->size() };
+    auto guard = co_await _file->lock(FileLock::shared);
+    compressed = co_await _file->read();
+  }
+  if (!compressed.empty())
+  {
     auto data = co_await g_compressor.decompression_zstd_parallel(compressed, Preload_Decode_Workers);
     co_await g_thread_pool.run([this, data = std::move(data)] mutable
     {
@@ -78,6 +97,7 @@ void GlyphCacher::destroy() noexcept
 {
   wait_preload();
   flush();
+  _file = nullptr;
   _recent_lookup.clear();
   _recent_glyphs.clear();
   _recent_bytes = 0;
@@ -106,16 +126,14 @@ void serialize(BinaryFileFormat& fmt, std::span<GlyphCacheField> glyphs, bool ha
 
 auto GlyphCacher::write_cache_batch(std::vector<GlyphCacheField> glyphs) noexcept -> Task<>
 {
-  auto data = co_await g_thread_pool.run([glyphs = std::move(glyphs), has_magic = _file->size() != 0] mutable
+  auto bytes = co_await g_thread_pool.run([&glyphs, has_magic = _file->size() != 0]
   {
-    auto file_fmt = BinaryFileFormat{};
-    serialize(file_fmt, glyphs, has_magic);
-    return g_compressor.compression(file_fmt.data());
+    auto fmt = BinaryFileFormat{};
+    serialize(fmt, glyphs, has_magic);
+    return g_compressor.compression(fmt.data());
   });
-
-  co_await _file->await();
-  err_if(!_file->append(data), "failed to save glyph cache file");
-  co_await _file->await();
+  auto guard = co_await _file->lock(FileLock::exclusive);
+  co_await _file->append(std::move(bytes));
 }
 
 void GlyphCacher::start_write_cache() noexcept
@@ -189,7 +207,7 @@ void GlyphCacher::remove_recent_bitmap(RecentGlyphs::iterator glyph) noexcept
 void GlyphCacher::store(MSDFBitmap& bitmap, bool retain) noexcept
 {
   // Color glyphs depend on bitmap strike data and visible-alpha bounds, so regenerate them.
-  if (bitmap.is_color || !_cached_glyph_keys.emplace(bitmap.glyph_key).second) return;
+  if (!writable() || bitmap.is_color || !_cached_glyph_keys.emplace(bitmap.glyph_key).second) return;
 
   auto glyph = GlyphCacheField
   {

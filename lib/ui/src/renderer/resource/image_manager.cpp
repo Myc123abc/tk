@@ -172,7 +172,7 @@ auto ImageManager::try_start_decode(DecodeRequest& request, bool can_start) noex
     request.file = *opened;
     if (request.file->size() > std::numeric_limits<int>::max())
       return decode_failed("Encoded image exceeds the decoder size limit");
-    request.file->read();
+    request.file->start_read();
   }
   if (!request.file->is_complete()) return false;
 

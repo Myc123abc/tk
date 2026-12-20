@@ -4,9 +4,11 @@ module;
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <system_error>
+#include <vector>
 
 #include <windows.h>
 
@@ -23,7 +25,11 @@ export namespace tk {
 
 namespace FileLoadError {
 struct unexist {};
-struct open_failed { std::string message; };
+struct open_failed
+{
+  std::string message;
+  bool sharing_violation{};
+};
 using Type = Variant<unexist, open_failed>;
 }
 using FileLoadErrorType = FileLoadError::Type;
@@ -34,8 +40,28 @@ using Type = Variant<writing>;
 }
 using FileWriteErrorType = FileWriteError::Type;
 
+enum class FileLock { shared, exclusive };
+struct File;
+
+// The file must outlive its guard. Finish each IOCP request before unlocking.
+class FileLockGuard
+{
+  friend struct File;
+  explicit FileLockGuard(File& file) noexcept : _file(&file) {}
+
+public:
+  FileLockGuard(FileLockGuard&& other) noexcept;
+  FileLockGuard(FileLockGuard const&) = delete;
+  auto operator=(FileLockGuard const&) -> FileLockGuard& = delete;
+  ~FileLockGuard() noexcept;
+
+private:
+  File* _file;
+};
+
 struct File
 {
+  friend class FileLockGuard;
   friend class FileSystem;
 
   File() noexcept              = default;
@@ -71,10 +97,18 @@ struct File
   void release_data() noexcept;
   auto is_updated() const noexcept -> bool;
 
-  void read() noexcept;
+  auto writable() const noexcept -> bool { return _access_flag.contains(Access::write); }
+
+  // Callers serialize operations on a handle. Locks coordinate separate processes.
+  [[nodiscard]] auto lock(FileLock mode) noexcept -> Task<FileLockGuard>;
+  // Read from offset through EOF into caller-owned storage.
+  [[nodiscard]] auto read(uint64 offset = 0) noexcept -> Task<std::vector<uint8>>;
+  // Start an in-place read for clients that poll is_complete().
+  void start_read() noexcept;
   auto async_read() noexcept -> Task<File*>;
   auto write(std::span<uint8 const> data) noexcept -> bool;
-  auto append(std::span<uint8 const> data) noexcept -> bool;
+  [[nodiscard]] auto append(std::span<uint8 const> data) noexcept -> Task<>;
+  [[nodiscard]] auto append(std::vector<uint8> data) noexcept -> Task<>;
 
   template <typename T>
   auto data() const noexcept { return reinterpret_cast<T*>(_data.get()); }
@@ -85,7 +119,7 @@ struct File
   auto is_complete() const noexcept -> bool;
 
 private:
-  auto get_size() const noexcept -> uint64;
+  void refresh_size() noexcept;
   void close() noexcept;
 
 private:
@@ -93,8 +127,9 @@ private:
   uint64                          _size{};
   std::unique_ptr<uint8[]>        _data;
   std::filesystem::file_time_type _last_write_time{};
-  bool                            _needs_read{};
   Flag<Access>                    _access_flag;
+  Flag<Share>                     _share_flag;
+  std::optional<FileLock>         _lock;
   std::string                     _path;
 };
 
@@ -106,7 +141,14 @@ public:
   static auto exists(std::string_view path) noexcept -> bool;
   static auto create_directories(std::string_view path) noexcept -> std::error_code;
 
-  auto open(StringLiteral path, bool must_exist = false) noexcept -> std::expected<File*, FileLoadErrorType>;
+  // The main thread owns the file registry.
+  auto open(StringLiteral path, Flag<File::Access> access, Flag<File::Share> share) noexcept -> std::expected<File*, FileLoadErrorType>;
+  auto open(StringLiteral path, bool must_exist = false) noexcept
+  {
+    if (must_exist) return open(path, File::Access::read, File::Share::read);
+    return open(path, File::Access::read | File::Access::write, File::Share::read);
+  }
+
 
 private:
   std::unordered_map<StringID, File> _files;
