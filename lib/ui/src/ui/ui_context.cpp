@@ -907,7 +907,7 @@ auto UIContext::get_text_bounding_rect(StringLiteral text, float size, TextConfi
   return {};
 }
 
-void UIContext::render(TextLayout const& layout) noexcept
+void UIContext::render(TextLayout const& layout, std::optional<Rect> clip_rect) noexcept
 {
   check_draw();
   auto const dpi_scale  = _wnd->scale();
@@ -917,7 +917,7 @@ void UIContext::render(TextLayout const& layout) noexcept
   {
     if (ignore || !layout.color().a) continue;
     auto const h = std::bit_cast<TextEngine::TextParseResultHandle>(handle);
-    frame_data()->add_text(h, (layout_pos + text_pos) * dpi_scale, scale, layout.color(), layout.outer_color(), layout.outline_width() * dpi_scale);
+    frame_data()->add_text(h, (layout_pos + text_pos) * dpi_scale, scale, layout.color(), layout.outer_color(), layout.outline_width() * dpi_scale, false, {}, clip_rect);
   }
 }
 

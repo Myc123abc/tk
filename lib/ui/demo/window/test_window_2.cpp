@@ -3,17 +3,12 @@ module;
 #include <algorithm>
 #include <cmath>
 #include <expected>
-#include <format>
-#include <span>
 #include <string>
-#include <vector>
 
 module tk.ui.demo.window.test_window_2;
 
 import tk.base;
 import tk.flag;
-import tk.hash;
-import tk.log;
 import tk.rect;
 import tk.string_id;
 import tk.ui;
@@ -27,97 +22,10 @@ auto point_in_circle(float2 center, float radius, float theta) noexcept -> float
   return { center.x + radius * std::cos(a), center.y + radius * std::sin(a) };
 }
 
-struct ButtonConfig
+void draw_select_list() noexcept
 {
-  StringLiteral text;
-  float         text_size{};
-  ui::Color     text_color{};
-  float4        padding{};
-
-  ui::Color     button_color{};
-  ui::Color     hover_color{};
-  ui::Color     click_color{};
-};
-
-auto button(StringID name, float2 pos, float width, float height, ButtonConfig const& cfg) noexcept
-{
-  auto text_res = ui::text(cfg.text, cfg.text_size);
-  auto res      = ui::button(name, pos.x, pos.y, width + cfg.padding.x + cfg.padding.z, (height ? height : text_res.extent.y) + cfg.padding.y + cfg.padding.w,
-    cfg.button_color, cfg.hover_color, cfg.click_color);
-  ui::text(cfg.text, pos + float2{ cfg.padding.x, cfg.padding.y }, cfg.text_size, cfg.text_color);
-  return res;
-}
-
-struct SelectList_State
-{
-  float2 extent;
-  int    idx{ -1 };
-};
-
-struct SelectListConfig
-{
-  float     size{};
-  float     width{};
-  ui::Color border_color;
-  float4    padding{};
-
-  ui::Color button_color;
-  ui::Color hover_color;
-  ui::Color click_color;
-  ui::Color text_color;
-};
-
-auto select_list(StringID name, float2 pos, std::span<StringLiteral> items, SelectListConfig const& cfg) noexcept
-{
-  // calc max width
-  auto max_width = 0.f;
-  for (auto i = 0; i < items.size(); ++i)
-  {
-    auto ext = ui::text(items[i], cfg.size).extent;
-    if (!cfg.width)
-      max_width = std::max(max_width, ext.x);
-  }
-  if (cfg.width) max_width = cfg.width;
-
-  // render buttons
-  auto pos_y = pos.y;
-  for (auto i = 0; i < items.size(); ++i)
-  {
-    auto ext = ui::text(items[i], cfg.size).extent;
-    auto btn_cfg = ButtonConfig
-    {
-      .text         = items[i],
-      .text_size    = cfg.size,
-      .text_color   = cfg.text_color,
-      .padding      = cfg.padding,
-      .button_color = cfg.button_color,
-      .hover_color  = cfg.hover_color,
-      .click_color  = cfg.click_color,
-    };
-    button(hash(name, i), { pos.x, pos_y }, max_width, 0, btn_cfg);
-    pos_y += ext.y + cfg.padding.y + cfg.padding.w;
-  }
-
-  // render border
-  if (cfg.border_color.a)
-    ui::rectangle(pos, float2{ pos.x + max_width + cfg.padding.x + cfg.padding.z, pos_y }, cfg.border_color, 1);
-}
-
-void select_font() noexcept
-{
-  auto sl_cfg = SelectListConfig
-  {
-    .size         = 12,
-    .width        = 140,
-    .border_color = 0xe1e4e8ff,
-    .padding      = { 8, 3, 0, 3 },
-
-    .button_color = 0xf6f8faff,
-    .hover_color  = 0xebf0f4ff,
-    .click_color  = 0xe2e5e9ff,
-    .text_color   = 0x000000ff,
-  };
-  auto items = std::vector<StringLiteral>{
+  int selected = -1;
+  static StringLiteral const items[]{
     "一覧",
     "により",
     "三回",
@@ -134,8 +42,16 @@ void select_font() noexcept
     "12",
     "1", "2", "3", "4", "5", "6", "8"
   };
-  select_list("select_list", { 150, 150 }, items, sl_cfg);
-  // ui::button("test_b", 10, 10, 100, 100, 0x00ff00ff, 0xffff00ff);
+  ui::select_list("select_list", { 150, 150 }, items, selected, {
+    .text_size      = 12,
+    .width          = 140,
+    .padding        = { 8, 3, 0, 3 },
+    .text_color     = 0x000000ff,
+    .item_color     = 0xf6f8faff,
+    .hover_color    = 0xebf0f4ff,
+    .click_color    = 0xe2e5e9ff,
+    .border_color   = 0xe1e4e8ff,
+  });
 }
 
 void TestWindow2::draw() noexcept
@@ -276,38 +192,5 @@ void TestWindow2::draw() noexcept
     // text_cfg.family = font_selector.font_infos()[2].family;
   }
 
-  select_font();
-
-  // silder
-  auto slider_cfg = ui::SliderConfig
-  {
-    .bar_color            = 0x808080ff,
-    .bar_hover_color      = 0xa0a0a0ff,
-    .progress_color       = 0xff9800ff,
-    .progress_hover_color = 0xf57c00ff,
-    .is_bar_clickable     = true,
-    .rounding             = true,
-    // .draw_cfg             = ui::SliderConfig::CircleKnob(50, 100, 0xff00ffff, 0x0000ffff),
-    // .draw_cfg             = ui::SliderConfig::RectKnob(100, { 50, 100 }, 0xff00ffff, 0x0000ffff, 25),
-  };
-  static float outline_width{};
-  if (ui::slider("silder_test", 0, 90, 2000, 100, 0, 0.5, outline_width, slider_cfg))
-  {
-    info("down");
-  }
-  ui::text(std::format("outline width : {}", outline_width), { 0, 90 }, 24, 0x00ff00ff);
-
-  // vertical silder
-  slider_cfg.vertical = true;
-  slider_cfg.draw_cfg = ui::SliderConfig::CircleKnob(50, 100, 0xff00ffff, 0x0000ffff);
-  static float vertical_value{};
-  ui::slider("vertical_silder_test", 0, 200, 100, 800, 0, 1, vertical_value, slider_cfg);
-
-  // reverse silders
-  slider_cfg.reverse = true;
-  static float vertical_reverse_value{};
-  ui::slider("vertical_reverse_silder_test", 120, 200, 100, 800, 0, 1, vertical_reverse_value, slider_cfg);
-  slider_cfg.vertical = false;
-  static float reverse_value{};
-  ui::slider("reverse_silder_test", 240, 200, 1000, 100, 0, 1, reverse_value, slider_cfg);
+  draw_select_list();
 }

@@ -43,6 +43,22 @@ struct PenConfig
     float2 gap{ 16, 16 };
   } check_box;
 
+  struct SelectList
+  {
+    SelectListConfig style
+    {
+      .text_size      = 15,
+      .padding        = { 12, 6, 12, 6 },
+      .text_color     = 0x182824ff,
+      .item_color     = 0xe2ebe7ff,
+      .hover_color    = 0xd1dfd8ff,
+      .click_color    = 0xc6d4ceff,
+      .selected_color = 0x91d2bbff,
+      .border_color   = 0xc6d4ceff,
+    };
+    float2 gap{ 8, 8 };
+  } select_list;
+
   struct Button
   {
     float  text_size{ 15 };
@@ -56,19 +72,19 @@ struct PenConfig
 
   struct TextInput
   {
-    float2         extent{ 688, 51 };
-    float2         area_extent{ 688, 141 };
-    float          size{ 20 };
-    Color          color{ 0x182824ff };
-    Color          focus_color{ 0x25705aff };
-    Color          border_color{ 0xc6d4ceff };
-    float          border_thickness{ 1.f };
-    float          focus_thickness{ 2.f };
-    float          border_radius{ 6.f };
-    double         focus_duration{ 200'000 };
-    TextConfig     text{ .family = "Source Code Pro" };
-    bool           wrap{ true };
-    float2         gap{ 16, 16 };
+    float2     extent{ 688, 51 };
+    float2     area_extent{ 688, 141 };
+    float      size{ 20 };
+    Color      color{ 0x182824ff };
+    Color      focus_color{ 0x25705aff };
+    Color      border_color{ 0xc6d4ceff };
+    float      border_thickness{ 1.f };
+    float      focus_thickness{ 2.f };
+    float      border_radius{ 6.f };
+    double     focus_duration{ 200'000 };
+    TextConfig text{ .family = "Source Code Pro" };
+    bool       wrap{ true };
+    float2     gap{ 16, 16 };
 
     TextInputOptions options
     {
@@ -134,6 +150,14 @@ public:
     adjust_pos(ui::text(text, advance_pos(), cfg.size, cfg.color, cfg.text).extent);
     _next_gap = cfg.gap;
     return *this;
+  }
+
+  auto draw_select_list(StringID name, std::span<StringLiteral const> items, int& selected) noexcept -> SelectListState
+  {
+    auto state = select_list(name, advance_pos(), items, selected, _cfg.select_list.style);
+    adjust_pos(state.extent);
+    _next_gap = _cfg.select_list.gap;
+    return state;
   }
 
   auto& draw_check_box(StringLiteral text, bool& is_checked) noexcept

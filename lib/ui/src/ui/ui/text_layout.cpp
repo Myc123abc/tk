@@ -19,7 +19,7 @@ import tk.ui.text.engine;
 
 namespace tk::ui {
 
-TextLayout::TextLayout(std::vector<StringLiteral> const& texts, std::string_view family, FontStyle style, TextDirection direction, std::string_view language) noexcept
+TextLayout::TextLayout(std::span<StringLiteral const> texts, std::string_view family, FontStyle style, TextDirection direction, std::string_view language) noexcept
 {
   assert(!texts.empty());
 
@@ -46,13 +46,13 @@ auto TextLayout::adjust_size(float size) noexcept -> TextLayout&
   return *this;
 }
 
-auto TextLayout::alignment(Alignment align, Direction direction, TextOrder order) noexcept -> TextLayout&
+auto TextLayout::alignment(Alignment align, Direction direction, TextOrder order, float width) noexcept -> TextLayout&
 {
   _direction  = direction;
   _text_order = order;
+  width       = width > 0 ? width + _padding.x : unit_width();
 
   auto offset = 0.f;
-  auto width  = unit_width();
   auto height = unit_height();
 
   auto aligned_offset = [](float space, float padding, float extent, Alignment align) noexcept

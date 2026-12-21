@@ -120,7 +120,7 @@ public:
   auto image(std::string_view path, float2 left_top, float2 right_bottom, uint8 alpha, std::optional<ImageConfig> cfg) noexcept -> std::expected<void, ImageLoadErrorType>;
   auto text(StringLiteral text, float2 pos, float size, Color inner_color, TextConfig const& cfg, std::optional<size_t> id = {}, std::span<TextStyleRange const> styles = {}) noexcept -> TextResult;
   auto get_text_bounding_rect(StringLiteral text, float size, TextConfig const& cfg) noexcept -> std::optional<Rect>;
-  void render(TextLayout const& layout) noexcept;
+  void render(TextLayout const& layout, std::optional<Rect> clip_rect = {}) noexcept;
 
   void fullscreen_window() noexcept;
   void restore_fullscreen_window() noexcept;

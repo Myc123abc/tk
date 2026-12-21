@@ -4,7 +4,7 @@ module;
 #include <cassert>
 #include <cmath>
 #include <functional>
-#include <vector>
+#include <span>
 
 module tk.ui;
 
@@ -12,6 +12,7 @@ import :animation;
 import :common;
 import :geometry;
 import :input;
+import :ui.util;
 import :text;
 import :text_layout;
 import :widget;
@@ -384,23 +385,28 @@ auto slider(StringID name, float x, float y, float width, float height, float be
   return knob_state.dragged || bar_state.dragged;
 }
 
-auto select_list(StringID name, float2 pos, std::vector<StringLiteral> const& items, int& selected, SelectListConfig const& cfg) noexcept -> SelectListState
+auto select_list(StringID name, float2 pos, std::span<StringLiteral const> items, int& selected, SelectListConfig const& cfg) noexcept -> SelectListState
 {
   if (items.empty()) return {};
   assert(cfg.text_size > 0);
 
-  auto layout = TextLayout{ items, cfg.family, cfg.style }
-    .set_pos(pos)
-    .adjust_size(cfg.text_size)
-    .set_color(cfg.text_color)
-    .set_padding(cfg.padding)
-    .alignment(cfg.align, TextLayout::Direction::vertical);
+  auto const left   = cfg.padding.x;
+  auto const top    = cfg.padding.y;
+  auto const right  = cfg.padding.z;
+  auto const bottom = cfg.padding.w;
 
-  auto count   = static_cast<int>(items.size());
-  auto width   = std::max(cfg.min_width, layout.width());
-  auto height  = layout.unit_height();
+  auto layout = TextLayout{ items, cfg.family, cfg.style };
+  layout.adjust_size(cfg.text_size)
+    .set_color(cfg.text_color)
+    .set_pos(pos.x + left, pos.y + (top - bottom) / 2)
+    .set_padding_y(top + bottom)
+    .alignment(cfg.align, TextLayout::Direction::vertical, {}, cfg.width);
+
+  auto const count  = static_cast<int>(items.size());
+  auto const width  = left + layout.width() + right;
+  auto const height = layout.unit_height();
   auto draw_bg = cfg.item_color.a || cfg.hover_color.a || cfg.click_color.a || cfg.selected_color.a;
-  auto state   = SelectListState{ .extent = { width, height * count } };
+  auto state   = SelectListState{ .extent = { width, layout.height() } };
 
   IDScope scope{ name };
   auto y = pos.y;
@@ -419,7 +425,12 @@ auto select_list(StringID name, float2 pos, std::vector<StringLiteral> const& it
     }
   }
 
-  layout.render();
+  if (layout.width() < layout.unit_width())
+    g_ctx.render(layout, util::to_render_rect({ pos.x + left, pos.y }, layout.extent()));
+  else
+    layout.render();
+  if (cfg.border_color.a)
+    rectangle(pos, pos + state.extent, cfg.border_color, 1);
   return state;
 }
 

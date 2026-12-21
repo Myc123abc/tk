@@ -3,7 +3,7 @@ module;
 #include <functional>
 #include <optional>
 #include <string_view>
-#include <vector>
+#include <span>
 
 export module tk.ui:widget;
 
@@ -163,16 +163,17 @@ auto slider(StringID name, float x, float y, float width, float height, float be
 
 struct SelectListConfig
 {
-  float                 text_size{};
-  float2                padding;
-  Color                 text_color;
+  float                 text_size{ 14 };
+  float                 width{};     // content width excluding padding, 0 fits the widest label
+  float4                padding{};   // left, top, right, bottom
   std::string_view      family;
   FontStyle             style{};
-  float                 min_width{};    // item width is max(min_width, widest text + padding.x)
-  Color                 item_color;     // item background, alpha 0 means transparent
+  Color                 text_color{ 0x000000ff };
+  Color                 item_color{};
   Color                 hover_color;
   Color                 click_color;    // alpha 0 disables the click color
   Color                 selected_color; // background of the selected item, alpha 0 disables the highlight
+  Color                 border_color{};
   TextLayout::Alignment align{ TextLayout::Alignment::left };
 };
 
@@ -197,6 +198,6 @@ struct SelectListState
  * @param selected selected index, -1 for no selection, updated when an item is clicked
  * @return select list state
  */
-auto select_list(StringID name, float2 pos, std::vector<StringLiteral> const& items, int& selected, SelectListConfig const& cfg = {}) noexcept -> SelectListState;
+auto select_list(StringID name, float2 pos, std::span<StringLiteral const> items, int& selected, SelectListConfig const& cfg = {}) noexcept -> SelectListState;
 
 }

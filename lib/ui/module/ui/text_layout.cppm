@@ -37,11 +37,12 @@ public:
 
   TextLayout() = default;
 
-  TextLayout(std::vector<StringLiteral> const& texts, std::string_view family = {}, FontStyle style = {}, TextDirection direction = {}, std::string_view language = {}) noexcept;
+  TextLayout(std::span<StringLiteral const> texts, std::string_view family = {}, FontStyle style = {}, TextDirection direction = {}, std::string_view language = {}) noexcept;
 
   auto adjust_size(float size) noexcept -> TextLayout&;
 
-  auto alignment(Alignment align = {}, Direction direction = {}, TextOrder order = {}) noexcept -> TextLayout&;
+  // Width is per label before padding. Zero uses the widest label.
+  auto alignment(Alignment align = {}, Direction direction = {}, TextOrder order = {}, float width = 0) noexcept -> TextLayout&;
 
   void ignore_text(uint idx) noexcept { _texts.at(idx).ignore = true; }
   auto adjust_ratios(std::span<float> ratios) noexcept -> TextLayout&;

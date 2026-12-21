@@ -78,11 +78,12 @@ public:
   {
     auto state = ui::select_list(_name, pos, _font_name_views, _selected_idx,
     {
-      .text_size   = size,
-      .padding     = padding,
-      .text_color  = 0x000000ff,
-      .item_color  = 0x00ff00ff,
-      .hover_color = 0x0000ffff,
+      .text_size      = size,
+      .padding        = { padding.x / 2, padding.y / 2, padding.x / 2, padding.y / 2 },
+      .text_color     = 0x000000ff,
+      .item_color     = 0x00ff00ff,
+      .hover_color    = 0x0000ffff,
+      .selected_color = 0x89c4ffff,
     });
     _is_selected = state;
     return state.extent;
