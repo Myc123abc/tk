@@ -9,8 +9,24 @@ module;
 export module tk.ui.frame_data.util;
 
 import tk.base;
+import tk.rect;
 
 export namespace tk::ui {
+
+// Axis-aligned texture coordinates in clockwise order from the top left.
+inline void crop_quad_uv(Rect bounds, Rect clipped, float2& uv0, float2& uv1, float2& uv2, float2& uv3) noexcept
+{
+  auto const width  = bounds.right - bounds.left;
+  auto const height = bounds.bottom - bounds.top;
+  auto const u0 = std::lerp(uv0.x, uv2.x, (clipped.left   - bounds.left) / width);
+  auto const u1 = std::lerp(uv0.x, uv2.x, (clipped.right  - bounds.left) / width);
+  auto const v0 = std::lerp(uv0.y, uv2.y, (clipped.top    - bounds.top)  / height);
+  auto const v1 = std::lerp(uv0.y, uv2.y, (clipped.bottom - bounds.top)  / height);
+  uv0 = { u0, v0 };
+  uv1 = { u1, v0 };
+  uv2 = { u1, v1 };
+  uv3 = { u0, v1 };
+}
 
 auto fast_rsqrt(float x) noexcept -> float;
 

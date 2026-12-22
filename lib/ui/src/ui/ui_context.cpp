@@ -3,6 +3,7 @@ module;
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cassert>
 #include <chrono>
@@ -848,7 +849,7 @@ auto UIContext::image(std::string_view path, float2 left_top, float2 right_botto
   if (res)
   {
     auto img = res.value();
-    auto uvs = std::vector<float2>{ { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 }, };
+    std::array<float2, 4> uvs{ { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } } };
     if (cfg)
     {
       if (cfg->blur_cfg.is<ImageConfig::Blur>())
@@ -861,7 +862,7 @@ auto UIContext::image(std::string_view path, float2 left_top, float2 right_botto
         uvs[3].y = uvs[2].y;
       }
     }
-    if (cfg && cfg->rounding_cfg)
+    if (cfg && cfg->rounding_cfg && cfg->rounding_cfg->radius > 0)
       frame_data()->add_image_rounded(img, left_top, right_bottom, alpha, uvs, cfg->rounding_cfg->radius, cfg->rounding_cfg->flags);
     else
       frame_data()->add_image(img, left_top, right_bottom, alpha, uvs);

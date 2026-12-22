@@ -28,23 +28,11 @@ auto clip_glyph_quad(renderer::Vertex* quad, Rect clip_rect) noexcept -> bool
   if (clipped.empty())   return false;
   if (clipped == bounds) return true;
 
-  auto const uv_min = quad[0].uv;
-  auto const uv_max = quad[2].uv;
-  auto const width  = bounds.right - bounds.left;
-  auto const height = bounds.bottom - bounds.top;
-  auto const u0     = std::lerp(uv_min.x, uv_max.x, (clipped.left   - bounds.left) / width);
-  auto const u1     = std::lerp(uv_min.x, uv_max.x, (clipped.right  - bounds.left) / width);
-  auto const v0     = std::lerp(uv_min.y, uv_max.y, (clipped.top    - bounds.top)  / height);
-  auto const v1     = std::lerp(uv_min.y, uv_max.y, (clipped.bottom - bounds.top)  / height);
-
+  crop_quad_uv(bounds, clipped, quad[0].uv, quad[1].uv, quad[2].uv, quad[3].uv);
   quad[0].pos = clipped.left_top();
   quad[1].pos = { clipped.right, clipped.top };
   quad[2].pos = clipped.right_bottom();
   quad[3].pos = { clipped.left, clipped.bottom };
-  quad[0].uv = { u0, v0 };
-  quad[1].uv = { u1, v0 };
-  quad[2].uv = { u1, v1 };
-  quad[3].uv = { u0, v1 };
   return true;
 }
 
@@ -54,6 +42,40 @@ void FrameData::add_scissor_rect(Rect rect) noexcept
 {
   auto& cmd = _draw_cmds.emplace_back(DrawCmd::Type::add_scissor_rect);
   cmd.data.add_scissor_rect = { rect };
+}
+
+auto FrameData::try_clip_single_image(uint idx) noexcept -> bool
+{
+  using Type = DrawCmd::Type;
+  if (_draw_cmds.size() - idx < 5 ||
+      _draw_cmds[idx + 1].type != Type::cull_rect_beg ||
+      _draw_cmds[idx + 2].type != Type::add_image ||
+      _draw_cmds[idx + 3].type != Type::cull_rect_end ||
+      _draw_cmds[idx + 4].type != Type::add_scissor_rect)
+    return false;
+
+  // A closing scissor followed by a viewport can produce the same command types.
+  if (idx && _draw_cmds[idx - 1].type == Type::cull_rect_end) return false;
+  auto const rect = _draw_cmds[idx + 1].data.cull_rect_beg.rect;
+  if (rect != _draw_cmds[idx + 4].data.add_scissor_rect.rect) return false;
+  if (!_transform_stack.empty() || _build_mode.contains(BuildMode::discard)) return false;
+
+  auto img = _draw_cmds[idx + 2].data.add_image;
+  auto const bounds = Rect{ img.p0, img.p2 };
+  if (bounds.empty() || img.p1 != float2{ img.p2.x, img.p0.y } || img.p3 != float2{ img.p0.x, img.p2.y } ||
+      img.uv1 != float2{ img.uv2.x, img.uv0.y } || img.uv3 != float2{ img.uv0.x, img.uv2.y })
+    return false;
+
+  // Scissors include the window offset during resize. Image vertices are window-local.
+  auto const clip = rect + -_window_pos;
+  auto const clipped = intersect(bounds, clip);
+  if (clipped.empty() || should_cull(clipped, 2.f)) return true;
+  if (clipped != bounds)
+    crop_quad_uv(bounds, clipped, img.uv0, img.uv1, img.uv2, img.uv3);
+  _add_image(img.handle, clipped.left_top(), { clipped.right, clipped.top },
+             clipped.right_bottom(), { clipped.left, clipped.bottom },
+             img.alpha, img.uv0, img.uv1, img.uv2, img.uv3);
+  return true;
 }
 
 void FrameData::_add_scissor_rect(Rect rect) noexcept

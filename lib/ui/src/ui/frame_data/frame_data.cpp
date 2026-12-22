@@ -559,7 +559,10 @@ void FrameData::build_render_cmd(DrawCmd const& cmd, uint& idx) noexcept
 
   case Type::add_scissor_rect:
     should_transform_vertices = false;
-    _add_scissor_rect(cmd.data.add_scissor_rect.rect);
+    if (try_clip_single_image(idx))
+      idx += 4; // Consume the cull scope, image and closing scissor together.
+    else
+      _add_scissor_rect(cmd.data.add_scissor_rect.rect);
     break;
 
   case Type::transform_beg:

@@ -400,6 +400,7 @@ private:
   void _union_beg(DrawCmd const& beg_cmd, uint& idx) noexcept;
 
   void _add_scissor_rect(Rect rect) noexcept;
+  auto try_clip_single_image(uint idx) noexcept -> bool;
   void _transform_beg(Matrix const& transform) noexcept;
   void _transform_end() noexcept;
   void _cull_rect_beg(Rect rect) noexcept;
