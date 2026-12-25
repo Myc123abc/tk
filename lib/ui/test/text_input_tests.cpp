@@ -8,6 +8,7 @@ module;
 #include <deque>
 #include <optional>
 #include <string>
+#include <vector>
 
 module tk.ui;
 
@@ -16,6 +17,7 @@ import :ui.text_input;
 import tk.clock;
 import tk.ui.input_system;
 import tk.ui.text.engine;
+import tk.ui.text.grapheme_iterator;
 import tk.ui.text.parse_result;
 import tk.unicode;
 
@@ -156,6 +158,15 @@ extern "C" bool tk_test_text_input() noexcept
   auto unicode = make_area_layout("é\n日本", size, config, {});
   check(unicode.rows.size() == 2 && unicode.rows[0].stops.size() == 2 && unicode.rows[0].stops.back().byte == 3 &&
     unicode.rows[1].stops.back().byte == 10, "UTF-8 caret stops preserve combining clusters and Japanese byte offsets");
+  check(get_grapheme_offsets("A\r\né👩🏽‍💻🇯🇵क्षZ") == std::vector<uint>{ 0, 1, 3, 6, 21, 29, 38, 39 },
+    "graphemes keep CRLF, combining marks, emoji, flags and Indic conjuncts together");
+  check(get_grapheme_offsets("A\xf0\x9f") == std::vector<uint>{ 0, 1, 3 },
+    "grapheme iteration consumes a truncated UTF-8 suffix");
+  auto const replacement = next_codepoint("�", 0);
+  auto const truncated = next_codepoint("\xf0\x9f", 0);
+  check(replacement.valid && replacement.size == 3 && replacement.codepoint == 0xfffd &&
+    !truncated.valid && truncated.size == 2 && truncated.codepoint == 0xfffd,
+    "UTF-8 decoding distinguishes a literal replacement character from malformed input");
   auto block_line = make_input_line_layout("éW", { 0, 3, 4 }, size, config, {});
   auto const& positions = block_line.positions;
   constexpr uint block_offsets[] = { 0, 3, 4 };
@@ -186,7 +197,9 @@ extern "C" bool tk_test_text_input() noexcept
     "row context is revealed only when it fits beside the caret");
   check(normalize_pasted_text("a\r\nb\rc\nd\t", true, 4) == "a\nb\nc\nd    " &&
     normalize_pasted_text("a\r\nb\rc\nd\t", false, 2) == "a b c d  " &&
-    normalize_pasted_text("a\tb", false, 0) == "ab", "paste normalizes line endings and expands tabs");
+    normalize_pasted_text("a\tb", false, 0) == "ab" &&
+    normalize_pasted_text("日\u0085👩🏽‍💻\u2028尾\xf0\x9f", true, 4) == "日👩🏽‍💻\n尾�",
+    "paste normalizes line endings, expands tabs, filters controls and preserves printable Unicode");
 
   auto& input = g_input_sys;
   check(to_string(L"", 0).empty() && to_string(L"\u65e5\U00020bb7", 0) == "日𠮷",

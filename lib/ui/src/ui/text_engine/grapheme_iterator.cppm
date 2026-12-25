@@ -2,7 +2,7 @@ module;
 
 extern "C"
 {
-#include <graphemebreak.h>
+#include <grapheme.h>
 }
 
 #include <cassert>
@@ -12,33 +12,35 @@ extern "C"
 export module tk.ui.text.grapheme_iterator;
 
 import tk.base;
-import tk.unicode;
 
 export namespace tk {
 
-// Positions are UTF-8 byte offsets with exclusive range ends. The source text
-// must outlive this helper and any views returned by grapheme().
+// Positions are UTF-8 byte offsets with exclusive range ends. Advance from a
+// known grapheme boundary. The source text must outlive this helper and its views.
 class GraphemeIterator
 {
 public:
   GraphemeIterator(std::string_view text) noexcept
-    : _text(text), _grapheme_breaks(text.size())
+    : _text(text)
   {
     assert(!text.empty());
-    set_graphemebreaks_utf8(reinterpret_cast<utf8_t const*>(text.data()), text.size(), nullptr, _grapheme_breaks.data());
   }
 
   auto begin() const noexcept { return 0u;           }
   auto end()   const noexcept { return _text.size(); }
 
-  auto next(uint beg) const noexcept
+  auto next(uint beg) const noexcept -> uint
   {
     assert(beg < _text.size());
-    auto end = beg;
-    // libunibreak stores each boundary on the preceding codepoint's last byte.
-    do end += next_codepoint(_text, end).size;
-    while (end < _text.size() && _grapheme_breaks[end - 1] != GRAPHEMEBREAK_BREAK);
-    return end;
+    auto const text = _text.substr(beg);
+    // Adjacent ASCII code points always break except for CRLF.
+    if (text.size() >= 2 && static_cast<unsigned char>(text[0]) < 0x80 &&
+        static_cast<unsigned char>(text[1]) < 0x80)
+      return beg + (text[0] == '\r' && text[1] == '\n' ? 2u : 1u);
+
+    auto const size = grapheme_next_character_break_utf8(text.data(), text.size());
+    // Consume the remaining bytes if the input starts with a truncated sequence.
+    return beg + static_cast<uint>(size ? size : text.size());
   }
 
   auto grapheme(uint beg, uint end) const noexcept
@@ -48,8 +50,7 @@ public:
   }
 
 private:
-  std::string_view  _text;
-  std::vector<char> _grapheme_breaks;
+  std::string_view _text;
 };
 
 auto get_grapheme_offsets(std::string_view text) noexcept

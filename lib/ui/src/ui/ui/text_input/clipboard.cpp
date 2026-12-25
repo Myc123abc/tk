@@ -111,9 +111,11 @@ auto read_clipboard_text(HGLOBAL memory) -> std::string
 auto normalize_pasted_text(std::string_view value, bool multiline, uint tab_spaces) -> std::string
 {
   auto text = std::string{};
+  text.reserve(value.size());
   for (auto i = 0u; i < value.size();)
   {
-    auto cp = next_codepoint(value, i);
+    auto const start = i;
+    auto const cp    = next_codepoint(value, start);
     i += cp.size;
     if (cp.codepoint == '\r' && i < value.size() && value[i] == '\n') continue;
     if (cp.codepoint == '\r' || cp.codepoint == '\n' || cp.codepoint == 0x2028 || cp.codepoint == 0x2029)
@@ -121,7 +123,12 @@ auto normalize_pasted_text(std::string_view value, bool multiline, uint tab_spac
     else if (cp.codepoint == '\t')
       text.append(tab_spaces, ' ');
     else if (cp.codepoint >= 0x20 && (cp.codepoint < 0x7f || cp.codepoint > 0x9f))
-      append_codepoint(text, cp.codepoint);
+    {
+      if (cp.valid)
+        text.append(value.data() + start, cp.size);
+      else
+        text.append("\xef\xbf\xbd");
+    }
   }
   return text;
 }

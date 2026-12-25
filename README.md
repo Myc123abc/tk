@@ -37,6 +37,7 @@ Is still in the early stages of development.
 |constexpr-xxh3|https://github.com/chys87/constexpr-xxh3|
 |zstd|https://github.com/meta/zstd|
 |libunibreak|https://github.com/adah1972/libunibreak|
+|libgrapheme|https://libs.suckless.org/libgrapheme/|
 
 ## License
 The following licenses are available:

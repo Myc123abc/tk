@@ -38,6 +38,7 @@ if (BUILD_TK_UTIL OR BUILD_TK_UI OR BUILD_TK_BENCHMARK)
 endif()
 
 if (BUILD_TK_UI OR BUILD_TK_BENCHMARK)
+  add_subdirectory(cmake/vendor/libgrapheme)
   add_subdirectory(lib/ui)
 endif()
 

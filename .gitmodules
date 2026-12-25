@@ -28,3 +28,6 @@
 [submodule "vendor/libunibreak"]
 	path = vendor/libunibreak
 	url = https://github.com/adah1972/libunibreak
+[submodule "vendor/libgrapheme"]
+	path = vendor/libgrapheme
+	url = https://git.suckless.org/libgrapheme

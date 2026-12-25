@@ -68,6 +68,7 @@ inline auto next_codepoint(std::string_view str, uint idx) noexcept -> UTF8Codep
   if (idx >= str.size()) return {};
 
   auto const first_byte = static_cast<uint8>(str[idx]);
+  if (first_byte <= 0x7f) return { first_byte, 1, true };
   auto const size       = utf8_sequence_size(first_byte);
   if (!size) return { 0xfffd, 1, false };
 

@@ -93,6 +93,7 @@ target_link_libraries(tk-ui
     msdfgen::msdfgen
     libzstd_static
     libunibreak
+    libgrapheme::libgrapheme
   PUBLIC
     tk::util
 )
