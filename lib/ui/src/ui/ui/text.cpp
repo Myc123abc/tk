@@ -173,7 +173,7 @@ auto load_cache_font(std::string_view path) noexcept -> std::optional<FontInfo>
   // Readers still need the font registered for on-demand rendering.
   auto font = load_font(std::string{ path });
   err_if(!font, "failed to load font {} for glyph cache generation", path);
-  if (!g_glyph_cacher.writable()) return {};
+  if (g_glyph_cacher.preload_complete() && !g_glyph_cacher.writable()) return {};
   return std::move(*font);
 }
 

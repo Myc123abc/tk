@@ -151,7 +151,7 @@ private:
   void resize_window() const noexcept;
   void move_window() const noexcept;
 public:
-  void show_blur_window() const noexcept;
+  void show_blur_window(HWND backdrop) const noexcept;
 
 private:
   int                  _x{};

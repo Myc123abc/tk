@@ -614,9 +614,9 @@ auto Window::get_resize_type(int2 p) const noexcept -> ResizeType
   return none;
 }
 
-void Window::show_blur_window() const noexcept
+void Window::show_blur_window(HWND backdrop) const noexcept
 {
-  if (!IsWindowVisible(_handle)) return;
+  if (_blur_window != backdrop || !IsWindowVisible(_handle)) return;
   ShowWindow(_blur_window, SW_SHOW);
   keep_blur_window_behind();
 }

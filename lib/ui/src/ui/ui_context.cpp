@@ -21,6 +21,7 @@ module;
 module tk.ui.context;
 
 import tk.error_handling;
+import tk.clock;
 import tk.hash;
 import tk.renderer;
 import tk.ui.input_system;
@@ -50,6 +51,8 @@ auto is_caps_locked() noexcept -> bool
 
 void UIContext::init() noexcept
 {
+  _frame_start.reset();
+  _delta_time = 0;
   _fullscreen_window = g_wnd_mgr.create_fullscreen_window();
   g_text_engine.init();
   FrameData::init();
@@ -65,6 +68,7 @@ void UIContext::destroy() noexcept
 void UIContext::begin(StringID name, std::optional<float2> extent, std::optional<float2> pos, bool* is_closed, WindowConfig const& cfg, WindowContext* owner, bool modal) noexcept
 {
   err_if(_call_begin, "begin is called but end not be called");
+  if (!_frame_start) _frame_start = Clock::now();
   _call_begin           = true;
   _is_window_closed_ptr = is_closed;
 
@@ -111,6 +115,7 @@ void UIContext::begin(StringID name, std::optional<float2> extent, std::optional
   else
     begin_measurement();
   _wnd_ctx->is_called = true;
+  _wnd_ctx->animation_timestamp.reset();
 
   update_window_config(cfg);
 
@@ -493,12 +498,6 @@ void UIContext::postprocess_render() noexcept
       _btn_state.move_out = true;
   }
 
-  // update delta time
-  static auto tp = std::chrono::steady_clock::now();
-  auto now = std::chrono::steady_clock::now();
-  _delta_time = static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(now - tp).count());
-  tp          = now;
-
   // Clear unnecessary viewport infos
   for (auto it = _viewport_infos.begin(); it != _viewport_infos.end();)
   {
@@ -831,7 +830,7 @@ auto UIContext::ping_pong(bool b, size_t id, double forward_dur, double reverse_
       tween->reverse();
   }
 
-  tween->update(ui::delta_time());
+  tween->update();
 
   auto value = tween->get();
 
@@ -922,9 +921,15 @@ void UIContext::render(TextLayout const& layout, std::optional<Rect> clip_rect) 
   }
 }
 
-void UIContext::postprocess() const noexcept
+void UIContext::postprocess() noexcept
 {
   g_text_engine.postprocess();
+
+  // tk::update() ends here, after presentation. Share one delta across the next frame.
+  auto const now = Clock::now();
+  _delta_time  = Clock::elapsed<Microseconds>(_frame_start.value_or(now), now);
+  _frame_start = now;
+  ++_frame_index;
 }
 
 void UIContext::scissor_area_begin(Rect rect) noexcept

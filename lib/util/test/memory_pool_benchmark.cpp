@@ -8,6 +8,7 @@
 #include <vector>
 
 import tk.memory_pool;
+import tk.clock;
 
 using namespace tk;
 
@@ -19,17 +20,17 @@ constexpr size_t Sizes[] = { 16_B, 32_B, 64_B, 128_B, 256_B, 512_B, 1_KiB, 2_KiB
 struct Result
 {
   std::string_view name;
-  std::chrono::nanoseconds elapsed;
+  Clock::duration elapsed;
   std::uint64_t checksum;
 };
 
 template <typename F>
 auto measure(std::string_view name, F&& func) -> Result
 {
-  auto start = std::chrono::steady_clock::now();
+  auto start = Clock::now();
   auto checksum = func();
-  auto end = std::chrono::steady_clock::now();
-  return { name, std::chrono::duration_cast<std::chrono::nanoseconds>(end - start), checksum };
+  auto end = Clock::now();
+  return { name, end - start, checksum };
 }
 
 void touch(void* pointer, size_t size, std::uint64_t& checksum)
@@ -123,8 +124,8 @@ auto run_heap_reuse_benchmark() -> std::uint64_t
 
 void print_result(Result result)
 {
-  auto ms = std::chrono::duration<double, std::milli>(result.elapsed).count();
-  auto ns_per_operation = static_cast<double>(result.elapsed.count()) / Iterations;
+  auto ms = duration_count(result.elapsed);
+  auto ns_per_operation = duration_count<Nanoseconds>(result.elapsed) / Iterations;
   std::println("{:<12} {:>10.3f} ms {:>10.2f} ns/op checksum={}", result.name, ms, ns_per_operation, result.checksum);
 }
 

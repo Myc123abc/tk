@@ -14,7 +14,6 @@ extern "C"
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -23,6 +22,7 @@ module tk.ui.text.font_registry;
 import tk.async;
 import tk.error_handling;
 import tk.file_system;
+import tk.hash;
 import tk.unicode;
 import tk.ui.text.grapheme_iterator;
 
@@ -50,7 +50,7 @@ auto FontRegistry::load_fonts(std::span<std::string const> paths) noexcept -> st
   auto results      = std::vector<std::optional<Result>>(paths.size());
   auto task_indices = std::vector<std::optional<size_t>>(paths.size());
   auto tasks        = std::vector<Task<TaskResult>>{};
-  auto pending      = std::unordered_map<std::string, size_t>{};
+  auto pending      = StringMap<size_t>{};
   tasks.reserve(paths.size());
   pending.reserve(paths.size());
 

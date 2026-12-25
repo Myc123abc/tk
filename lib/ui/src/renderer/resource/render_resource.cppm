@@ -64,7 +64,7 @@ public:
 
   void resize(uint width, uint height) noexcept;
 
-  void wait_frame_complete() noexcept;
+  [[nodiscard]] auto acquire_frame(bool wait) noexcept -> bool;
 
   void render_begin() noexcept;
   void render_end() noexcept;

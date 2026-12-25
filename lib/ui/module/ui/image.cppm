@@ -14,7 +14,8 @@ import tk.flag;
 
 export namespace tk::ui {
 
-// Get the image dimensions or a load error.
+// An uncached query reads the encoded file asynchronously without decoding it.
+// Poll each frame. Drawing when dimensions become available reuses the read.
 auto image_extent(std::string_view path) noexcept -> std::expected<float2, ImageLoadErrorType>;
 
 struct ImageConfig

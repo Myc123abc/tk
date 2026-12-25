@@ -93,8 +93,7 @@ void RenderResource::destroy() noexcept
 void RenderResource::resize(uint width, uint height) noexcept
 {
   // wait gpu complete
-  g_graphics_engine.signal();
-  WaitForSingleObjectEx(g_graphics_engine.set_event_on_completion(), INFINITE, false);
+  g_graphics_engine.wait_idle();
 
   // reset swapchain relatation resources
   for (auto& frame : _frames)
@@ -124,20 +123,20 @@ void RenderResource::resize(uint width, uint height) noexcept
   g_img_mgr[_dsv_image].resize(width, height);
 }
 
-void RenderResource::wait_frame_complete() noexcept
+auto RenderResource::acquire_frame(bool wait) noexcept -> bool
 {
-  auto& frame = _frames[_frame_index];
-  if (g_graphics_engine.fence_completed_value() < frame.fence_value)
+  // Check allocator reuse before consuming a slot from the swapchain.
+  auto const fence = current_frame().fence_value;
+  if (g_graphics_engine.fence_completed_value() < fence)
   {
-    auto objs = std::array<HANDLE, 2>
-    {
-      g_graphics_engine.set_event_on_completion(),
-      _swapchain_waitable_obj
-    };
-    WaitForMultipleObjects(objs.size(), objs.data(), true, INFINITE);
+    if (!wait) return false;
+    auto event = g_graphics_engine.set_event_on_completion(fence);
+    err_if(WaitForSingleObject(event, INFINITE) != WAIT_OBJECT_0, "failed to wait for frame fence");
   }
-  else
-    WaitForSingleObjectEx(_swapchain_waitable_obj, INFINITE, false);
+  auto const result = WaitForSingleObject(_swapchain_waitable_obj, wait ? INFINITE : 0);
+  if (result == WAIT_TIMEOUT) return false;
+  err_if(result != WAIT_OBJECT_0, "failed to wait for swapchain");
+  return true;
 }
 
 void RenderResource::render_begin() noexcept

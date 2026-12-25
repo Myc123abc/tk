@@ -1,11 +1,15 @@
 module;
 
+#include <d3d12.h>
 #include <dxgi1_6.h>
+#include <wrl/client.h>
 
-#include <deque>
+#include <atomic>
+#include <chrono>
 #include <expected>
 #include <list>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -16,7 +20,9 @@ export module tk.renderer:image_manager;
 
 import :image;
 import tk.async;
+import tk.clock;
 import tk.file_system;
+import tk.hash;
 import tk.object_pool;
 import tk.renderer.image_handle;
 import tk.ui.image_error;
@@ -67,14 +73,18 @@ public:
 private:
   struct DecodeRequest
   {
-    std::string path;
-    uint        width{}, height{};
-    bool        require_mipmaps{};
-    std::size_t reserved_bytes{};
-    File*       file{};
+    std::string                 path;
+    uint                        width{}, height{};
+    bool                        require_mipmaps{};
+    bool                        extent_only{};
+    File*                       file{};
+    uint2                       extent{};
+    std::optional<FileLoadTask> file_load_task;
   };
 
-  auto try_start_decode(DecodeRequest& request, bool can_start) noexcept -> std::expected<bool, ui::ImageLoadErrorType>;
+  auto queue_request(std::string_view path, uint width, uint height, bool require_mipmaps, bool extent_only) noexcept -> ui::ImageLoadErrorType;
+  auto advance_request(DecodeRequest& request) noexcept -> bool;
+  auto try_start_decode(DecodeRequest& request) noexcept -> bool;
   void update_image_uploads() noexcept;
   auto find_tmp_image(uint width, uint height, ImageFormat fmt, Flag<ImageType> types) noexcept -> ImageHandle;
 
@@ -89,17 +99,30 @@ private:
 
   struct LoadResult
   {
-    ImagePixels data;
-    int         w{}, h{};
-    std::string err_msg;
-    bool        use_mipmap{};
-    std::size_t reserved_bytes{};
-    File*       failed_file{};
+    ImagePixels                            data;
+    Microsoft::WRL::ComPtr<ID3D12Resource> texture;
+    uint2                                  extent{};
+    bool                                   use_mipmap{};
+    std::size_t                            reserved_bytes{};
+    File*                                  failed_file{};
+    std::string                            err_msg;
   };
-  struct DecodeFailure
+  struct LoadFailure
   {
-    std::string message;
-    File*       file{};
+    static constexpr auto Check_Interval = Seconds{ 1 };
+
+    ui::ImageLoadErrorType error;
+    File*                  file{};
+    TimePoint              next_check = Clock::now() + Check_Interval;
+
+    auto should_retry() noexcept -> bool
+    {
+      auto const now = Clock::now();
+      if (now < next_check) return false;
+      next_check = now + Check_Interval;
+      // Open failures have no file to check, so retry the open directly.
+      return !file || file->is_updated();
+    }
   };
   struct ImageInfo
   {
@@ -122,13 +145,15 @@ private:
 
   void publish_image_upload(PendingUpload const& upload) noexcept;
 
-  std::unordered_map<std::string, Task<LoadResult>> _load_tasks;
-  std::unordered_map<std::string, ImageHandle>      _loaded_images;
-  std::unordered_map<std::string, ImageInfo>        _image_infos;
-  std::unordered_map<std::string, DecodeFailure>    _decoded_failed_images;
-  std::deque<DecodeRequest>                         _pending_decodes;
-  std::list<PendingUpload>                          _pending_uploads;
-  std::size_t                                       _pending_pixel_bytes{};
+  StringMap<Task<LoadResult>>   _load_tasks;
+  StringMap<ImageHandle>        _loaded_images;
+  StringMap<ImageInfo>          _image_infos;
+  StringMap<LoadFailure>        _load_failures;
+  std::list<DecodeRequest>      _pending_decodes;
+  StringViewMap<DecodeRequest*> _pending_by_path;
+  std::list<PendingUpload>      _pending_uploads;
+  std::atomic<std::size_t>      _pending_encoded_bytes{};
+  std::size_t                   _pending_pixel_bytes{};
 
   struct BlurImage
   {

@@ -51,16 +51,15 @@ void Engine::wait(Engine const& engine, std::optional<uint64> fence_value) const
   _queue.wait(engine._fence.Get(), fence_value.value_or(engine._fence_value));
 }
 
-auto Engine::set_event_on_completion() const noexcept -> HANDLE
+auto Engine::set_event_on_completion(uint64 fence_value) const noexcept -> HANDLE
 {
-  err_if(_fence->SetEventOnCompletion(_fence_value, _fence_event), "failed to set event on completion");
+  err_if(_fence->SetEventOnCompletion(fence_value, _fence_event), "failed to set event on completion");
   return _fence_event;
 }
 
 void Engine::wait_idle() noexcept
 {
-  err_if(_fence->SetEventOnCompletion(signal(), _fence_event), "failed to set event on completion");
-  WaitForSingleObjectEx(_fence_event, INFINITE, false);
+  WaitForSingleObjectEx(set_event_on_completion(signal()), INFINITE, false);
 }
 
 void Engine::destroy() noexcept

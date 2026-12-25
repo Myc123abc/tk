@@ -34,7 +34,7 @@ public:
 
   auto queue() const noexcept { return &_queue; }
 
-  auto set_event_on_completion() const noexcept -> HANDLE;
+  auto set_event_on_completion(uint64 fence_value) const noexcept -> HANDLE;
 
   void wait_idle() noexcept;
 

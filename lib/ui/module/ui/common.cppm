@@ -10,8 +10,7 @@ import tk.string_id;
 export namespace tk::ui {
 
 /**
- * get frame delta time
- * @return delta time(us)
+ * Get the duration of the most recently completed UI frame, in microseconds.
  */
 auto delta_time() noexcept -> double;
 

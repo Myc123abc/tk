@@ -51,9 +51,9 @@ public:
   void init() noexcept;
   void destroy() noexcept;
 
-  auto writable() const noexcept -> bool { return _file && _file->writable(); }
+  auto writable() const noexcept -> bool { return preload_complete() && _file && _file->writable(); }
 
-  auto preload_complete() const noexcept
+  auto preload_complete() const noexcept -> bool
   {
     return _preload_task.is_completed();
   }

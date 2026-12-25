@@ -3,11 +3,14 @@ module;
 #include <windows.h>
 
 #include <algorithm>
+#include <chrono>
+#include <thread>
 #include <limits>
 
 export module tk.ui.demo.fps;
 
 import tk.base;
+import tk.clock;
 import tk.ui;
 
 export namespace tk {
@@ -15,16 +18,21 @@ export namespace tk {
 class Fps
 {
 public:
+  Fps() noexcept = default;
+  Fps(Fps const&) = delete;
+  auto operator=(Fps const&) -> Fps& = delete;
+  ~Fps() noexcept { if (_timer) CloseHandle(_timer); }
+
   void init(int target_fps) noexcept
   {
-    _target_fps        = target_fps;
-    _target_frame_time = (1000'000 / target_fps) + 1;
-    QueryPerformanceFrequency(reinterpret_cast<LARGE_INTEGER*>(&_frequency));
+    _interval = target_fps > 0 ? Nanoseconds{ 1'000'000'000 / target_fps } : Clock::duration{};
+    if (!_timer && _interval.count())
+      _timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_MODIFY_STATE | SYNCHRONIZE);
   }
 
   void update() noexcept
   {
-    if (_target_fps > 0)
+    if (_interval.count())
       fps_limit();
     calc_fps();
   }
@@ -33,7 +41,7 @@ public:
 
   void start() noexcept
   {
-    QueryPerformanceCounter(reinterpret_cast<LARGE_INTEGER*>(&_frame_beg));
+    _deadline = Clock::now() + _interval;
   }
 
 private:
@@ -47,47 +55,23 @@ private:
     _fps = _accum > 0.f ? 1.f / (_accum / _cnt) : std::numeric_limits<float>::max();
   }
 
-  auto elapsed_time_micro() const noexcept
-  {
-    auto cnt = _frame_end - _frame_beg;
-    cnt *= 1000'000;
-    cnt /= _frequency;
-    return cnt;
-  }
-
   void fps_limit() noexcept
   {
-    QueryPerformanceCounter((LARGE_INTEGER*)&_frame_end);
-    auto elapsed_time = elapsed_time_micro();
-    while (elapsed_time < _target_frame_time)
+    auto const remaining = _deadline - Clock::now();
+    if (remaining > Clock::duration::zero())
     {
-      if ((elapsed_time + _over_sleep_dur) >= _target_frame_time)
-      {
-        _over_sleep_dur -= _target_frame_time - elapsed_time;
-        break;
-      }
-
-      Sleep(1);
-
-      QueryPerformanceCounter((LARGE_INTEGER*)&_frame_end);
-      elapsed_time = elapsed_time_micro();
-
-      if (elapsed_time > _target_frame_time)
-        _over_sleep_dur += elapsed_time - _target_frame_time;
+      LARGE_INTEGER due{};
+      due.QuadPart = -std::max<long long>(1, duration_count<Nanoseconds, long long>(remaining) / 100);
+      if (_timer && SetWaitableTimer(_timer, &due, 0, nullptr, nullptr, FALSE))
+        WaitForSingleObject(_timer, INFINITE);
+      else
+        std::this_thread::sleep_until(_deadline);
     }
 
-    QueryPerformanceCounter((LARGE_INTEGER*)&_frame_end);
-    _ticks_accumulator += _frame_end - _frame_beg;
-    ++_frame_cnt;
-
-    if ((_frame_cnt % _target_fps) == 0)
-    {
-      _average_fps = ((_frequency * _target_fps) + (_ticks_accumulator - 1)) / _ticks_accumulator;
-      _ticks_accumulator = 0;
-      _frame_cnt         = 0;
-    }
-
-    _frame_beg = _frame_end;
+    // Preserve cadence across small wake-up delays. Skip missed frames after a stall.
+    _deadline += _interval;
+    auto const now = Clock::now();
+    if (_deadline <= now) _deadline = now + _interval;
   }
 
 private:
@@ -97,15 +81,9 @@ private:
   float  _accum{};
   uint   _cnt{};
 
-  int    _target_fps{};
-  uint   _target_frame_time{};
-  uint64 _frequency{};
-  int32  _frame_cnt;
-  int64  _frame_beg;
-  int64  _frame_end;
-  int64  _average_fps;
-  int64  _ticks_accumulator;
-  int64  _over_sleep_dur;
+  HANDLE          _timer{};
+  Clock::duration _interval{};
+  TimePoint       _deadline{};
 };
 
 }

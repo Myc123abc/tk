@@ -103,12 +103,39 @@ void Image::resize(uint width, uint height) noexcept
   if (!_handle.Get() || _width != width || _height != height) init(width, height, static_cast<ImageFormat>(_format), _types);
 }
 
-void Image::init(uint width , uint height, ImageFormat format, Flag<ImageType> type, bool use_mipmap) noexcept
+auto Image::create_gpu_resource(uint width, uint height, ImageFormat format, Flag<ImageType> type, bool use_mipmap) noexcept -> ComPtr<ID3D12Resource>
+{
+  auto device = g_core.device();
+  auto resource = ComPtr<ID3D12Resource>{};
+  auto texture_desc = D3D12_RESOURCE_DESC{};
+  texture_desc.Format           = static_cast<DXGI_FORMAT>(format);
+  texture_desc.Width            = width;
+  texture_desc.Height           = height;
+  texture_desc.DepthOrArraySize = 1;
+  texture_desc.SampleDesc.Count = 1;
+  texture_desc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+  texture_desc.Flags            = dx12_resource_flags(type);
+  auto heap_properties          = CD3DX12_HEAP_PROPERTIES{ D3D12_HEAP_TYPE_DEFAULT };
+  if (use_mipmap)
+    texture_desc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+  else
+    texture_desc.MipLevels = 1;
+
+  auto clear_value = D3D12_CLEAR_VALUE{};
+  clear_value.Format = texture_desc.Format;
+  if (type.contains(ImageType::dsv))
+    clear_value.DepthStencil.Depth = 1.f;
+  auto clear_value_ptr = type.any(ImageType::rtv, ImageType::dsv) ? &clear_value : nullptr;
+  err_if(device->CreateCommittedResource(&heap_properties, D3D12_HEAP_FLAG_NONE, &texture_desc, dx12_initial_resource_state(type), clear_value_ptr, IID_PPV_ARGS(resource.GetAddressOf())),
+        "failed to create image");
+
+  return resource;
+}
+
+void Image::init(uint width, uint height, ImageFormat format, Flag<ImageType> type, bool use_mipmap, ComPtr<ID3D12Resource> resource) noexcept
 {
   // not consider mipmap image can be resized
   assert(_mipmap_descs.empty());
-
-  auto device = g_core.device();
 
   _width  = width;
   _height = height;
@@ -119,29 +146,7 @@ void Image::init(uint width , uint height, ImageFormat format, Flag<ImageType> t
   else
     _states[0] = dx12_initial_resource_state(type);
 
-  // create image
-  auto texture_desc = D3D12_RESOURCE_DESC{};
-  texture_desc.Format           = _format;
-  texture_desc.Width            = width;
-  texture_desc.Height           = height;
-  texture_desc.DepthOrArraySize = 1;
-  texture_desc.SampleDesc.Count = 1;
-  texture_desc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-  texture_desc.Flags            = dx12_resource_flags(_types);
-  auto heap_properties          = CD3DX12_HEAP_PROPERTIES{ D3D12_HEAP_TYPE_DEFAULT };
-  if (use_mipmap)
-    texture_desc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-  else
-    texture_desc.MipLevels = 1;
-
-  auto clear_value = D3D12_CLEAR_VALUE{};
-  clear_value.Format = texture_desc.Format;
-  if (_types.contains(ImageType::dsv))
-    clear_value.DepthStencil.Depth = 1.f;
-  auto clear_value_ptr = _types.any(ImageType::rtv, ImageType::dsv) ? &clear_value : nullptr;
-  err_if(device->CreateCommittedResource(&heap_properties, D3D12_HEAP_FLAG_NONE, &texture_desc, _states[0], clear_value_ptr, IID_PPV_ARGS(_handle.ReleaseAndGetAddressOf())),
-        "failed to create image");
-
+  _handle = std::move(resource);
   create_descriptor(use_mipmap);
 }
 

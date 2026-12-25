@@ -122,10 +122,8 @@ void TestWindow2::draw() noexcept
   ui::rectangle({ 110, 50 }, { 160, 100 }, 0xff8800ff, 2, 12, ui::CornerFlag::top | ui::CornerFlag::bottom_right);
   ui::discard_end();
 
-  // circle point
-  auto size = ui::window_drawable_extent();
-  ui::circle(point_in_circle({ size.x - 30, size.y - 30}, 20, circle_lerplocator.get() * 360), 3, 0xffffffff);
   circle_lerplocator.update();
+  ui::circle(point_in_circle(wnd_ext - float2{ 30, 30 }, 20, circle_lerplocator.get() * 360), 3, 0xffffffff);
 
   static auto text_cfg = ui::TextConfig{};
 

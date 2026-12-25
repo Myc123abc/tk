@@ -6,13 +6,17 @@ module;
 #include <d3d12.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cmath>
+#include <coroutine>
 #include <expected>
 #include <limits>
+#include <memory>
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -26,6 +30,7 @@ import tk.async;
 import tk.file_system;
 import tk.flag;
 import tk.ui.image_error;
+import tk.file_system;
 
 using namespace tk::ui;
 
@@ -33,19 +38,55 @@ namespace tk::renderer {
 
 namespace {
 
-constexpr auto Image_Upload_Bytes_Per_Update = 4uz * 1024 * 1024;
-constexpr auto Image_Upload_Bytes_Per_Turn   = 1uz * 1024 * 1024;
+constexpr auto Image_Upload_Bytes_Per_Update = 4uz  * 1024 * 1024;
+constexpr auto Image_Upload_Bytes_Per_Turn   = 1uz  * 1024 * 1024;
 constexpr auto Pending_Image_Pixel_Budget    = 64uz * 1024 * 1024;
+constexpr auto Pending_Image_Encoded_Budget  = 64uz * 1024 * 1024;
+
+constexpr auto valid_extent(int w, int h) noexcept -> bool
+{
+  return w > 0 && h > 0 && w <= D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION && h <= D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+}
 
 constexpr auto pixel_bytes(uint width, uint height) noexcept -> std::size_t
 {
   return static_cast<std::size_t>(width) * height * 4;
 }
 
-constexpr auto can_reserve_pixels(std::size_t reserved, std::size_t requested) noexcept -> bool
+constexpr auto can_reserve(std::size_t reserved, std::size_t requested, std::size_t budget) noexcept -> bool
 {
-  // Preserve support for oversized images by decoding them alone.
-  return !reserved || (reserved < Pending_Image_Pixel_Budget && requested <= Pending_Image_Pixel_Budget - reserved);
+  // Allow one oversized file or decoded image when its budget is empty.
+  return !reserved || (reserved < budget && requested <= budget - reserved);
+}
+
+// Concurrent opens must reserve bytes before File::async_read allocates its buffer.
+auto reserve_encoded(std::atomic<std::size_t>& used, std::size_t bytes) noexcept -> bool
+{
+  auto current = used.load();
+  while (can_reserve(current, bytes, Pending_Image_Encoded_Budget))
+    if (used.compare_exchange_weak(current, current + bytes)) return true;
+  return false;
+}
+
+auto read_image(std::string const& path, std::atomic<std::size_t>& used) noexcept -> FileLoadTask
+{
+  auto opened = co_await g_file_sys.open(path, true);
+  if (!opened) co_return opened;
+  auto file = *opened;
+  if (file->size() > std::numeric_limits<int>::max())
+  {
+    file->release_data();
+    co_return std::unexpected(FileLoadError::open_failed{ "Encoded image exceeds the decoder size limit" });
+  }
+  // When the budget is full, keep the handle and retry without reopening it.
+  if (reserve_encoded(used, file->size())) co_await file->async_read();
+  co_return file;
+}
+
+auto resume_read(File* file) noexcept -> FileLoadTask
+{
+  co_await g_thread_pool.switch_to();
+  co_return co_await file->async_read();
 }
 
 }
@@ -65,14 +106,25 @@ void ImageManager::destroy() noexcept
   for (auto img : _destroy_blur_imgs) destroy(img);
 
   _pending_uploads.clear();
+  // IOCP may still be completing reads after the worker pool stops.
+  for (auto& request : _pending_decodes)
+  {
+    if (request.file_load_task)
+    {
+      if (auto read = request.file_load_task->take_result()) (*read)->release_data();
+    }
+    else if (request.file) request.file->release_data();
+  }
+  _pending_by_path.clear();
   _pending_decodes.clear();
+  _pending_encoded_bytes = 0;
   _load_tasks.clear();
   _loaded_images.clear();
   _tmp_imgs.clear();
   _blur_imgs.clear();
   _destroy_blur_imgs.clear();
   _image_infos.clear();
-  _decoded_failed_images.clear();
+  _load_failures.clear();
   _pending_pixel_bytes = 0;
 }
 
@@ -86,29 +138,16 @@ auto ImageManager::create(uint width , uint height, ImageFormat format, Flag<Ima
 
 auto ImageManager::extent(std::string_view path) noexcept -> std::expected<float2, ImageLoadErrorType>
 {
-  auto filename = std::string{ path };
-  if (auto info = _image_infos.find(filename); info != _image_infos.end())
+  if (auto info = _image_infos.find(path); info != _image_infos.end())
     return info->second.extent;
 
-  int w{}, h{};
-  if (!stbi_info(filename.c_str(), &w, &h, nullptr))
-  {
-    if (!g_file_sys.exists(filename)) return std::unexpected(ImageLoadError::unexist{});
-    return std::unexpected(ImageLoadError::decode_failed{ "Could not read image header" });
-  }
-  if (w <= 0 || h <= 0 ||
-      w > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION || h > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION)
-    return std::unexpected(ImageLoadError::decode_failed{ "Unsupported image dimensions" });
-
-  auto const [info, _] = _image_infos.emplace(std::move(filename), ImageInfo{ { static_cast<uint>(w), static_cast<uint>(h) } });
-  return info->second.extent;
+  return std::unexpected(queue_request(path, 0, 0, false, true));
 }
 
 auto ImageManager::try_load(std::string_view path, uint width, uint height, bool require_mipmaps) noexcept -> std::expected<ImageHandle, ImageLoadErrorType>
 {
-  auto filename = std::string{ path };
-  auto loaded   = _loaded_images.find(filename);
-  auto info     = _image_infos.find(filename);
+  auto loaded = _loaded_images.find(path);
+  auto info   = _image_infos.find(path);
 
   if (loaded != _loaded_images.end())
   {
@@ -126,85 +165,117 @@ auto ImageManager::try_load(std::string_view path, uint width, uint height, bool
     return std::unexpected(std::move(error));
   };
 
-  if (auto failed = _decoded_failed_images.find(filename); failed != _decoded_failed_images.end())
-  {
-    if (failed->second.file->is_updated())
-      _decoded_failed_images.erase(failed);
-    else
-      return loaded_image_or_error(ImageLoadError::decode_failed{ failed->second.message });
-  }
-
-  if ((info != _image_infos.end() && info->second.uploading) || _load_tasks.contains(filename))
+  if ((info != _image_infos.end() && info->second.uploading) || _load_tasks.contains(path))
     return loaded_image_or_error(ImageLoadError::loading{});
 
-  if (auto queued = std::ranges::find(_pending_decodes, filename, &DecodeRequest::path);
-      queued != _pending_decodes.end())
-  {
-    queued->require_mipmaps |= require_mipmaps;
-    return loaded_image_or_error(ImageLoadError::loading{});
-  }
-
-  auto request = DecodeRequest{ std::move(filename), width, height, require_mipmaps };
-  auto started = try_start_decode(request, _pending_decodes.empty());
-  if (!started) return loaded_image_or_error(std::move(started.error()));
-  if (!*started) _pending_decodes.emplace_back(std::move(request));
-  return loaded_image_or_error(ImageLoadError::loading{});
+  return loaded_image_or_error(queue_request(path, width, height, require_mipmaps, false));
 }
 
-auto ImageManager::try_start_decode(DecodeRequest& request, bool can_start) noexcept -> std::expected<bool, ImageLoadErrorType>
+auto ImageManager::queue_request(std::string_view path, uint width, uint height, bool require_mipmaps, bool extent_only) noexcept -> ImageLoadErrorType
 {
-  if (!can_start) return false;
-  auto decode_failed = [&](char const* message)
+  if (auto failed = _load_failures.find(path); failed != _load_failures.end())
+  {
+    if (!failed->second.should_retry()) return failed->second.error;
+    _load_failures.erase(failed);
+  }
+
+  if (auto it = _pending_by_path.find(path); it == _pending_by_path.end())
+  {
+    auto& pending = _pending_decodes.emplace_back(std::string{ path }, width, height, require_mipmaps, extent_only);
+    _pending_by_path.emplace(pending.path, &pending);
+    pending.file_load_task.emplace(read_image(pending.path, _pending_encoded_bytes));
+  }
+  else if (!extent_only)
+  {
+    auto* queued = it->second;
+    if (queued->extent_only)
+    {
+      queued->extent_only = false;
+      queued->width       = width;
+      queued->height      = height;
+    }
+    queued->require_mipmaps |= require_mipmaps;
+  }
+  return ImageLoadError::loading{};
+}
+
+// Return true once this request has finished or handed its bytes to the decoder.
+auto ImageManager::advance_request(DecodeRequest& request) noexcept -> bool
+{
+  if (request.extent.x)
+  {
+    if (!request.extent_only) return try_start_decode(request);
+    auto const bytes = request.file->size();
+    request.file->release_data();
+    _pending_encoded_bytes -= bytes;
+    return true;
+  }
+
+  if (!request.file_load_task)
+  {
+    // The file is already open and was waiting for encoded memory.
+    if (!reserve_encoded(_pending_encoded_bytes, request.file->size())) return false;
+    request.file_load_task.emplace(resume_read(request.file));
+  }
+  if (!request.file_load_task->is_completed()) return false;
+
+  auto read = request.file_load_task->take_result();
+  request.file_load_task.reset();
+  if (!read)
+  {
+    if (read.error().is<FileLoadError::unexist>())
+      _load_failures.emplace(request.path, LoadFailure{ ImageLoadError::unexist{} });
+    else
+      _load_failures.emplace(request.path, LoadFailure{ ImageLoadError::decode_failed{ std::move(read.error().get<FileLoadError::open_failed>().message) } });
+    return true;
+  }
+  request.file = *read;
+  // A nonempty file without a buffer is still waiting for encoded memory.
+  if (request.file->size() && !request.file->data()) return false;
+
+  int w{}, h{};
+  auto const size = static_cast<int>(request.file->size());
+  if (!size || !stbi_info_from_memory(request.file->data(), size, &w, &h, nullptr) || !valid_extent(w, h))
   {
     request.file->release_data();
-    auto const [it, _] = _decoded_failed_images.emplace(request.path, DecodeFailure{ message, request.file });
-    return std::unexpected(ImageLoadError::decode_failed{ it->second.message });
-  };
-
-  if (!request.file)
-  {
-    auto opened = g_file_sys.open(request.path, true);
-    if (!opened)
-    {
-      if (opened.error().is<FileLoadError::unexist>()) return std::unexpected(ImageLoadError::unexist{});
-      return std::unexpected(ImageLoadError::decode_failed{std::move(opened.error().get<FileLoadError::open_failed>().message) });
-    }
-    request.file = *opened;
-    if (request.file->size() > std::numeric_limits<int>::max())
-      return decode_failed("Encoded image exceeds the decoder size limit");
-    request.file->start_read();
+    _pending_encoded_bytes -= size;
+    if (!_loaded_images.contains(request.path)) _image_infos.erase(request.path);
+    _load_failures.emplace(request.path, LoadFailure{ ImageLoadError::decode_failed{ "Invalid image header or unsupported texture dimensions" }, request.file });
+    return true;
   }
-  if (!request.file->is_complete()) return false;
+  request.extent = uint2{ w, h };
+  _image_infos.try_emplace(request.path, ImageInfo{ request.extent });
+  // An extent-only request keeps its data until the next UI update.
+  return !request.extent_only && try_start_decode(request);
+}
 
-  auto const* encoded = request.file->data<stbi_uc>();
-  auto const  size    = static_cast<int>(request.file->size());
-  int w{}, h{};
-  if (!size || !stbi_info_from_memory(encoded, size, &w, &h, nullptr) || w <= 0 || h <= 0 ||
-      w > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION || h > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION)
-    return decode_failed("Invalid image header or unsupported texture dimensions");
-  auto const reserved_bytes = pixel_bytes(w, h);
-  request.reserved_bytes = reserved_bytes;
-  if (!can_reserve_pixels(_pending_pixel_bytes, reserved_bytes))
-    return false;
-
+auto ImageManager::try_start_decode(DecodeRequest& request) noexcept -> bool
+{
+  auto       file           = request.file;
+  auto const size           = static_cast<int>(file->size());
+  auto const reserved_bytes = pixel_bytes(request.extent.x, request.extent.y);
+  if (!can_reserve(_pending_pixel_bytes, reserved_bytes, Pending_Image_Pixel_Budget)) return false;
   _pending_pixel_bytes += reserved_bytes;
-  _load_tasks.emplace(request.path, g_thread_pool.run([file = request.file, size, width = request.width, height = request.height,
-      require_mipmaps = request.require_mipmaps, reserved_bytes, expected_width = w, expected_height = h]() mutable
+  _load_tasks.emplace(request.path, g_thread_pool.run([this, file, size, width = request.width, height = request.height,
+      require_mipmaps = request.require_mipmaps, reserved_bytes, expected = request.extent]() mutable
   {
     auto fail = [&](char const* message)
     {
-      return LoadResult{ .err_msg = message ? message : "Image decode failed", .reserved_bytes = reserved_bytes, .failed_file = file };
+      return LoadResult{ .reserved_bytes = reserved_bytes, .failed_file = file, .err_msg = message ? message : "Image decode failed" };
     };
     int w{}, h{};
     auto data = ImagePixels{ stbi_load_from_memory(file->data(), size, &w, &h, nullptr, 4) };
     file->release_data();
+    _pending_encoded_bytes -= size;
     if (!data) return fail(stbi_failure_reason());
-    if (w != expected_width || h != expected_height)
+    if (uint2{ w, h } != expected)
       return fail("Image dimensions changed during decode");
 
     auto const use_mipmap = require_mipmaps ||
       (width && height && (width <= static_cast<uint>(w) / 2 || height <= static_cast<uint>(h) / 2));
-    return LoadResult{ std::move(data), w, h, {}, use_mipmap, reserved_bytes };
+    // Keep descriptor heap and image pool mutations on the render thread.
+    auto texture = Image::create_gpu_resource(w, h, ImageFormat::rgba8_unorm, ImageType::srv, use_mipmap);
+    return LoadResult{ std::move(data), std::move(texture), uint2{ w, h }, use_mipmap, reserved_bytes };
   }));
   return true;
 }
@@ -235,33 +306,36 @@ void ImageManager::update() noexcept
     if (it->second.is_completed())
     {
       auto path = it->first;
-      auto [data, w, h, msg, use_mipmap, reserved_bytes, failed_file] = it->second.take_result();
+      auto [data, texture, extent, use_mipmap, reserved_bytes, failed_file, msg] = it->second.take_result();
       it = _load_tasks.erase(it);
       if (!data)
       {
         _pending_pixel_bytes -= reserved_bytes;
-        auto res = _decoded_failed_images.emplace(std::move(path), DecodeFailure{ std::move(msg), failed_file });
+        if (!_loaded_images.contains(path)) _image_infos.erase(path);
+        auto res = _load_failures.emplace(std::move(path), LoadFailure{ ImageLoadError::decode_failed{ std::move(msg) }, failed_file });
         assert(res.second);
         continue;
       }
-      auto const extent = uint2{ w, h };
+      auto image = _pool.alloc();
+      _pool[image].init(extent.x, extent.y, ImageFormat::rgba8_unorm, ImageType::srv, use_mipmap, std::move(texture));
       auto& info = _image_infos[path];
       if (!_loaded_images.contains(path)) info.extent = extent;
       info.uploading = true;
-      _pending_uploads.emplace_back(std::move(path), std::move(data), extent, use_mipmap);
+      _pending_uploads.emplace_back(std::move(path), std::move(data), extent, use_mipmap, image);
     }
     else ++it;
   }
   update_image_uploads();
 
-  // Let the oldest blocked request claim the next available budget.
-  while (!_pending_decodes.empty())
+  // Visit each request once so a slow read or retained extent never stops its peers.
+  for (auto it = _pending_decodes.begin(); it != _pending_decodes.end();)
   {
-    auto& request = _pending_decodes.front();
-    if (!can_reserve_pixels(_pending_pixel_bytes, request.reserved_bytes)) break;
-    auto started = try_start_decode(request, true);
-    if (started ? !*started : started.error().is<ImageLoadError::loading>()) break;
-    _pending_decodes.pop_front();
+    if (advance_request(*it))
+    {
+      _pending_by_path.erase(it->path);
+      it = _pending_decodes.erase(it);
+    }
+    else ++it;
   }
 }
 
@@ -310,11 +384,6 @@ void ImageManager::update_image_uploads() noexcept
       // Give this image the first turn next update if the remaining budget can't fit a row.
       if (!rows) break;
 
-      if (!upload.image)
-      {
-        upload.image = _pool.alloc();
-        _pool[upload.image].init(upload.extent.x, upload.extent.y, ImageFormat::rgba8_unorm, ImageType::srv, upload.use_mipmap);
-      }
       auto const pixels = upload.pixels.get() + static_cast<std::size_t>(upload.next_row) * row_pitch;
       g_copy_engine.copy(std::vector{ BitmapCopyInfo{ { pixels, upload.extent.x, rows, row_pitch }, { 0, upload.next_row } } }, upload.image);
       upload.next_row   += rows;

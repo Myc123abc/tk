@@ -13,6 +13,7 @@ module tk.ui;
 
 import :text;
 import :ui.text_input;
+import tk.clock;
 import tk.ui.input_system;
 import tk.ui.text.engine;
 import tk.ui.text.parse_result;
@@ -247,7 +248,6 @@ extern "C" bool tk_test_text_input() noexcept
 
 extern "C" bool tk_benchmark_text_input() noexcept
 {
-  using Clock = std::chrono::steady_clock;
   constexpr auto buffer_size = 4u * 1024u * 1024u;
   constexpr auto edits       = 128u;
   constexpr auto history_cap = 64u;
@@ -264,7 +264,7 @@ extern "C" bool tk_benchmark_text_input() noexcept
       history.push_back(snapshot_value);
       snapshot_value.push_back('b');
     }
-    snapshot_ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+    snapshot_ms = Clock::elapsed(start);
     for (auto const& snapshot : history) snapshot_bytes += snapshot.size();
   }
 
@@ -277,7 +277,7 @@ extern "C" bool tk_benchmark_text_input() noexcept
     auto end = static_cast<uint>(value.size());
     state.replace(value, end, end, "b");
   }
-  auto delta_ms    = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+  auto delta_ms    = Clock::elapsed(start);
   auto delta_bytes = state.undo_text_bytes();
   std::printf("4 MiB buffer, %u single-byte appends, %u undo entries\n", edits, history_cap);
   std::printf("Full snapshots: %.3f ms, %zu bytes of undo text\n", snapshot_ms, snapshot_bytes);

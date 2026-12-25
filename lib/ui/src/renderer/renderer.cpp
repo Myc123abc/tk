@@ -22,6 +22,7 @@ import :window_manager;
 import :context;
 import :frame_data;
 import tk.ui.context;
+import tk.async;
 import tk.error_handling;
 import tk.flag;
 import tk.renderer.shader_type;
@@ -110,6 +111,7 @@ void Renderer::destroy_window_resource(HWND handle, HWND blur_handle) noexcept
     g_wnd_mgr.destroy_window(handle, blur_handle);
   });
   _res.erase(handle);
+  _show_blur_wnds.erase(handle);
   _destroied_windows.emplace(handle);
 }
 
@@ -152,11 +154,12 @@ void Renderer::process_render() noexcept
   {
     // continue if the window is destoried
     if (_destroied_windows.contains(handle)) continue;
-    _render_windows.emplace_back(handle);
-
-    // render
     auto& res = _res[handle];
-    res.wait_frame_complete();
+    // Regular windows submit fresh data every update. A busy window can keep
+    // its last frame while others draw. Clears and resize transitions must run.
+    auto const wait = _render_infos.size() == 1 || _need_vsync || !data || blur_host_window;
+    if (!res.acquire_frame(wait)) continue;
+    _render_windows.emplace_back(handle);
     res.render_begin();
     render(res, data);
     res.render_end();
@@ -187,14 +190,26 @@ void Renderer::process_render() noexcept
       _need_vsync = false;
   }
 
-  // show blur window
-  if (!_show_blur_wnds.empty() &&
-      std::ranges::any_of(_render_windows, [&](auto handle) { return _show_blur_wnds.contains(handle); }))
+  // Wait for composition after the first present without blocking the next frame.
+  if (!_show_blur_wnds.empty())
   {
-    DwmFlush();
-    for (auto wnd : _show_blur_wnds | std::views::keys)
-      g_wnd_mgr.get_window(wnd)->show_blur_window();
-    _show_blur_wnds.clear();
+    auto presented = std::vector<std::pair<HWND, HWND>>{};
+    for (auto handle : _render_windows)
+      if (auto pending = _show_blur_wnds.extract(handle))
+        presented.emplace_back(handle, pending.mapped());
+
+    if (!presented.empty())
+    {
+      auto flush = g_thread_pool.run([] { DwmFlush(); });
+      _frame_render_complete_funcs.emplace_back([this, presented = std::move(presented), flush = std::move(flush)]
+      {
+        if (!flush.is_completed()) return false;
+        for (auto [host, backdrop] : presented)
+          if (_res.contains(host))
+            g_wnd_mgr.get_window(host)->show_blur_window(backdrop);
+        return true;
+      });
+    }
   }
 
   postprocess_render();

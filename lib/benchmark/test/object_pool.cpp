@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
@@ -14,10 +13,9 @@
 
 import tk.benchmark;
 import tk.base;
+import tk.clock;
 import tk.object_pool;
 import tk.string_id;
-
-using ns = std::chrono::nanoseconds;
 
 constexpr auto Trial_Count = 9;
 
@@ -29,13 +27,11 @@ struct BenchmarkObject
 
 using Pool = tk::ObjectPool<BenchmarkObject>;
 
-template <typename TimeUnit = ns>
 auto measure(auto&& func) noexcept
 {
-  auto const begin = std::chrono::steady_clock::now();
+  auto const begin = tk::Clock::now();
   func();
-  auto const end = std::chrono::steady_clock::now();
-  return std::chrono::duration_cast<TimeUnit>(end - begin).count();
+  return tk::Clock::elapsed<tk::Nanoseconds, std::int64_t>(begin);
 }
 
 auto median_time(auto&& func) noexcept

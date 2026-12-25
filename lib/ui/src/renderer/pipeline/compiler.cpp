@@ -13,7 +13,6 @@ module;
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -21,6 +20,7 @@ module tk.renderer;
 
 import :compiler;
 import :core;
+import tk.hash;
 import tk.unicode;
 import tk.error_handling;
 
@@ -296,12 +296,12 @@ auto Compiler::compile(
 }
 
 auto Compiler::compile(
-  std::string_view                            shader,
-  std::string_view                            vertex_shader_entry_point,
-  std::string_view                            pixel_shader_entry_point,
-  std::vector<std::string_view> const&        includes,
-  std::optional<RootSignatureResult>          res,
-  std::unordered_set<std::string_view> const& volatile_descs) noexcept -> CompileResult
+  std::string_view                     shader,
+  std::string_view                     vertex_shader_entry_point,
+  std::string_view                     pixel_shader_entry_point,
+  std::vector<std::string_view> const& includes,
+  std::optional<RootSignatureResult>   res,
+  StringViewSet                        const& volatile_descs) noexcept -> CompileResult
 {
   auto dxc = DxcContext{};
 
@@ -338,11 +338,11 @@ auto Compiler::compile(
 }
 
 auto Compiler::compile(
-  std::string_view                            shader,
-  std::string_view                            compute_shader_entry_point,
-  std::vector<std::string_view> const&        includes,
-  std::optional<RootSignatureResult>          res,
-  std::unordered_set<std::string_view> const& volatile_descs) noexcept -> CompileResult
+  std::string_view                     shader,
+  std::string_view                     compute_shader_entry_point,
+  std::vector<std::string_view> const& includes,
+  std::optional<RootSignatureResult>   res,
+  StringViewSet const&                 volatile_descs) noexcept -> CompileResult
 {
   auto dxc = DxcContext{};
   auto [comp_res, cso] = compile(dxc.compiler.Get(), dxc.utils.Get(), dxc.include_handler.Get(), shader, includes, L"cs_6_5", compute_shader_entry_point);
@@ -420,7 +420,7 @@ void Compiler::CompileResult::get_vertex_input_layout(ID3D12ShaderReflection* sh
     input_layout_desc = D3D12_INPUT_LAYOUT_DESC{ _input_element_descs.data(), static_cast<uint>(_input_element_descs.size()) };
 }
 
-void Compiler::CompileResult::get_root_parameters(ID3D12ShaderReflection* shader_reflection, bool is_compute_shader, std::unordered_set<std::string_view> const& volatile_descs, bool is_vs) noexcept
+void Compiler::CompileResult::get_root_parameters(ID3D12ShaderReflection* shader_reflection, bool is_compute_shader, StringViewSet const& volatile_descs, bool is_vs) noexcept
 {
   auto desc = D3D12_SHADER_DESC{};
   shader_reflection->GetDesc(&desc);

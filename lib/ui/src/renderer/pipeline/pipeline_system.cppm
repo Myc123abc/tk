@@ -8,7 +8,6 @@ module;
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -17,6 +16,7 @@ export module tk.renderer:pipeline_system;
 
 import :image;
 import :compiler;
+import tk.hash;
 import tk.variant;
 import tk.singleton;
 
@@ -117,10 +117,10 @@ struct BlendState
 
 struct PipelineCreateInfo
 {
-  std::string_view                     shader;
-  std::vector<std::string_view>        includes;
-  std::optional<RootSignatureResult>   root_signature_result;
-  std::unordered_set<std::string_view> volatile_descs;
+  std::string_view                   shader;
+  std::vector<std::string_view>      includes;
+  std::optional<RootSignatureResult> root_signature_result;
+  StringViewSet                      volatile_descs;
 
   struct Graphics
   {
@@ -200,9 +200,13 @@ private:
     void init_graphics(PipelineCreateInfo const& info, Compiler::CompileResult&& compile_result, ID3D12RootSignature* resolved_root_signature) noexcept;
     void init_compute(PipelineCreateInfo const& info, Compiler::CompileResult&& compile_result, ID3D12RootSignature* resolved_root_signature) noexcept;
   
-    auto root_param_idx(std::string_view name) noexcept { return _root_param_idxs[name.data()]; }
+    auto root_param_idx(std::string_view name) const noexcept -> uint
+    {
+      auto const it = _root_param_idxs.find(name);
+      return it == _root_param_idxs.end() ? 0u : it->second;
+    }
   private:
-    std::unordered_map<std::string, uint> _root_param_idxs;
+    StringMap<uint> _root_param_idxs;
   };
   std::unordered_map<PipelineType, Pipeline> _pipes;
   std::vector<std::pair<PipelineType, PipelineCreateInfo>> _pipeline_create_infos;

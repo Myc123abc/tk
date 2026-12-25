@@ -65,7 +65,7 @@ struct GlyphKeyHash
 {
   auto operator()(GlyphKey const& key) const noexcept
   {
-    return hash(FontStyleKeyHash{}(key.font_key), key.glyph_index);
+    return hash(key.font_key.family_hash, key.font_key.style, key.glyph_index);
   }
 };
 

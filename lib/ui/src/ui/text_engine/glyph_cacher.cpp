@@ -32,16 +32,6 @@ constexpr auto Write_Batch_Size        = 256uz;
 constexpr auto Recent_Glyph_Byte_Limit = 16uz * 1024 * 1024;
 constexpr auto Preload_Decode_Workers  = 4uz;
 
-auto open_cache_file() noexcept
-{
-  // Keep write access for the lifetime of the first process's handle.
-  auto opened = g_file_sys.open(Cache_Path, File::Access::read | File::Access::write, File::Share::read);
-  if (!opened && opened.error().is<FileLoadError::open_failed>() &&
-      opened.error().get<FileLoadError::open_failed>().sharing_violation)
-    return g_file_sys.open(Cache_Path, File::Access::read, File::Share::read | File::Share::write);
-  return opened;
-}
-
 auto retained_bytes(GlyphCacheField const& glyph) noexcept -> std::size_t
 {
   return sizeof(GlyphCacheField) + glyph.pixels->capacity();
@@ -51,7 +41,16 @@ auto retained_bytes(GlyphCacheField const& glyph) noexcept -> std::size_t
 
 void GlyphCacher::init() noexcept
 {
-  auto opened = open_cache_file();
+  _preload_task = preload();
+}
+
+auto GlyphCacher::preload() noexcept -> Task<>
+{
+  // Keep write access for the lifetime of the first process's handle.
+  auto opened = co_await g_file_sys.open(Cache_Path, File::Access::read | File::Access::write, File::Share::read);
+  if (!opened && opened.error().is<FileLoadError::open_failed>() &&
+      opened.error().get<FileLoadError::open_failed>().sharing_violation)
+    opened = co_await g_file_sys.open(Cache_Path, File::Access::read, File::Share::read | File::Share::write);
   if (!opened)
     opened.error().visit
     (
@@ -59,11 +58,6 @@ void GlyphCacher::init() noexcept
       [](FileLoadError::open_failed const& error) { err_if(true, error.message); }
     );
   _file = *opened;
-  _preload_task = preload();
-}
-
-auto GlyphCacher::preload() noexcept -> Task<>
-{
   auto compressed = std::vector<uint8>{};
   {
     auto guard = co_await _file->lock(FileLock::shared);

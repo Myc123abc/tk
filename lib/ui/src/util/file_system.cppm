@@ -1,6 +1,9 @@
 module;
 
+#include <atomic>
+#include <mutex>
 #include <unordered_map>
+#include <string_view>
 #include <expected>
 #include <filesystem>
 #include <memory>
@@ -123,6 +126,8 @@ private:
   void close() noexcept;
 
 private:
+  enum class State { closed, opening, open, reading };
+  std::atomic<State>              _state{ State::closed };
   HANDLE                          _handle{ INVALID_HANDLE_VALUE };
   uint64                          _size{};
   std::unique_ptr<uint8[]>        _data;
@@ -133,6 +138,8 @@ private:
   std::string                     _path;
 };
 
+using FileLoadTask = Task<std::expected<File*, FileLoadErrorType>>;
+
 class FileSystem : public Singleton<FileSystem>
 {
 public:
@@ -141,16 +148,16 @@ public:
   static auto exists(std::string_view path) noexcept -> bool;
   static auto create_directories(std::string_view path) noexcept -> std::error_code;
 
-  // The main thread owns the file registry.
-  auto open(StringLiteral path, Flag<File::Access> access, Flag<File::Share> share) noexcept -> std::expected<File*, FileLoadErrorType>;
-  auto open(StringLiteral path, bool must_exist = false) noexcept
+  // Compatible handles are returned inline. A new open resumes on a worker.
+  [[nodiscard]] auto open(StringLiteral path, Flag<File::Access> access, Flag<File::Share> share) noexcept -> FileLoadTask;
+  [[nodiscard]] auto open(StringLiteral path, bool must_exist = false) noexcept
   {
     if (must_exist) return open(path, File::Access::read, File::Share::read);
     return open(path, File::Access::read | File::Access::write, File::Share::read);
   }
 
-
 private:
+  std::mutex                         _mutex;
   std::unordered_map<StringID, File> _files;
 };
 

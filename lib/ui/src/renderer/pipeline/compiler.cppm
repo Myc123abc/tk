@@ -10,7 +10,6 @@ module;
 #include <queue>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -46,7 +45,7 @@ struct DescriptorInfo
 struct RootSignatureResult
 {
   Microsoft::WRL::ComPtr<ID3D12RootSignature> root_signature;
-  std::unordered_map<std::string, uint>       root_param_indices;
+  StringMap<uint>                             root_param_indices;
   std::vector<CD3DX12_ROOT_PARAMETER1>        root_params;
 };
 
@@ -61,7 +60,7 @@ public:
     D3D12_SHADER_BYTECODE                       ps;
     D3D12_SHADER_BYTECODE                       cs;
     D3D12_INPUT_LAYOUT_DESC                     input_layout_desc;
-    std::unordered_map<std::string, uint>       root_param_indices;
+    StringMap<uint>                             root_param_indices;
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_signature;
     std::vector<CD3DX12_ROOT_PARAMETER1>        root_params;
 
@@ -72,7 +71,7 @@ public:
 
     void get_vertex_input_layout(ID3D12ShaderReflection* shader_reflection) noexcept;
 
-    void get_root_parameters(ID3D12ShaderReflection* shader_reflection, bool is_compute_shader, std::unordered_set<std::string_view> const& volatile_descs, bool is_vs) noexcept;
+    void get_root_parameters(ID3D12ShaderReflection* shader_reflection, bool is_compute_shader, StringViewSet const& volatile_descs, bool is_vs) noexcept;
  
   private:
     Microsoft::WRL::ComPtr<IDxcBlob>      _vs_cso;
@@ -107,19 +106,19 @@ public:
   };
 
   auto compile(
-    std::string_view                            shader,
-    std::string_view                            vertex_shader_entry_point,
-    std::string_view                            pixel_shader_entry_point,
-    std::vector<std::string_view> const&        includes       = {},
-    std::optional<RootSignatureResult>          res            = {},
-    std::unordered_set<std::string_view> const& volatile_descs = {}) noexcept -> CompileResult;
+    std::string_view                     shader,
+    std::string_view                     vertex_shader_entry_point,
+    std::string_view                     pixel_shader_entry_point,
+    std::vector<std::string_view> const& includes       = {},
+    std::optional<RootSignatureResult>   res            = {},
+    StringViewSet const&                 volatile_descs = {}) noexcept -> CompileResult;
 
   auto compile(
-    std::string_view                            shader,
-    std::string_view                            compute_shader_entry_point,
-    std::vector<std::string_view> const&        includes       = {},
-    std::optional<RootSignatureResult>          res            = {},
-    std::unordered_set<std::string_view> const& volatile_descs = {}) noexcept -> CompileResult;
+    std::string_view                     shader,
+    std::string_view                     compute_shader_entry_point,
+    std::vector<std::string_view> const& includes       = {},
+    std::optional<RootSignatureResult>   res            = {},
+    StringViewSet const&                 volatile_descs = {}) noexcept -> CompileResult;
 
 private:
   auto compile(

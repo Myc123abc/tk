@@ -352,6 +352,15 @@ auto GlyphStore::update(FontRegistry const& fonts) noexcept -> bool
   if (!g_glyph_cacher.preload_complete())
     return false;
 
+  // Startup requests can arrive before the asynchronous open resolves write access.
+  if (_cache_state == GlyphCacheState::generating && !g_glyph_cacher.writable())
+  {
+    _cache_ungenerated_glyphs.clear();
+    _cache_visible_glyphs.clear();
+    _cache_total = 0;
+    _cache_state = GlyphCacheState::idle;
+  }
+
   auto const cache_active   = _cache_state == GlyphCacheState::generating || _cache_state == GlyphCacheState::saving;
   auto const flush_pending  = cache_active && cache_progress().completed == _cache_total;
   auto const writes_pending = g_glyph_cacher.update(flush_pending);

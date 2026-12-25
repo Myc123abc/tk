@@ -3,6 +3,7 @@ module;
 #include <windows.h>
 
 #include <cassert>
+#include <chrono>
 #include <deque>
 #include <expected>
 #include <functional>
@@ -16,6 +17,7 @@ module;
 export module tk.ui.context;
 
 import tk.base;
+import tk.clock;
 import tk.error_handling;
 import tk.hash;
 import tk.rect;
@@ -33,33 +35,35 @@ struct WindowContext
   WindowContext() = default;
   WindowContext(HWND handle) noexcept : handle(handle) {}
 
-  StringID              name{};
-  HWND                  handle{};
-  WindowContext*        owner{};
-  bool                  modal{};
-  std::size_t           modal_children{};
-  bool                  is_called{};
-  bool                  can_be_closed{};
-  bool                  handles_close_requests{};
-  bool                  close_requested{};
-  bool                  is_closed{};
-  float2                render_pos{};
-  bool                  need_clear{};
-  bool                  set_fullscreen{};
-  bool                  first_time_call{ true };
-  bool                  auto_size{};
-  bool                  auto_size_waiting_for_content{};
-  std::optional<float2> init_extent;
-  std::optional<float2> init_pos;
-  Rect                  monitor_work_rect;
-  Rect                  content_bounds;
-  FrameData             frame_data;
+  StringID                 name{};
+  HWND                     handle{};
+  WindowContext*           owner{};
+  bool                     modal{};
+  std::size_t              modal_children{};
+  bool                     is_called{};
+  bool                     can_be_closed{};
+  bool                     handles_close_requests{};
+  bool                     close_requested{};
+  bool                     is_closed{};
+  float2                   render_pos{};
+  bool                     need_clear{};
+  bool                     set_fullscreen{};
+  bool                     first_time_call{ true };
+  bool                     auto_size{};
+  bool                     auto_size_waiting_for_content{};
+  std::optional<float2>    init_extent;
+  std::optional<float2>    init_pos;
+  std::optional<TimePoint> animation_timestamp;
+  Rect                     monitor_work_rect;
+  Rect                     content_bounds;
+  FrameData                frame_data;
 };
 
 class UIContext : public Singleton<UIContext>
 {
   friend class Singleton<UIContext>;
   friend struct WindowContext;
+  friend class Tween;
 
   UIContext() = default;
   ~UIContext() = default;
@@ -138,7 +142,7 @@ public:
   auto window() const noexcept { return _wnd; }
   auto frame_data() noexcept { return &_wnd_ctx->frame_data; }
 
-  void postprocess() const noexcept;
+  void postprocess() noexcept;
 
   void scissor_area_begin(Rect rect) noexcept;
   void scissor_area_end() noexcept;
@@ -181,17 +185,19 @@ private:
   std::unordered_map<WindowKey, WindowContext, WindowKeyHash> _wnd_ctxs;
   std::unordered_map<HWND, WindowContext*>                    _wnd_handles;
 
-  renderer::Window* _wnd{};
+  renderer::Window*            _wnd{};
   std::deque<renderer::Window> _measurement_windows;
-  WindowContext*    _wnd_ctx{};
-  HWND              _fullscreen_window{};
-  bool              _fullscreen_window_need_clear{};
+  WindowContext*               _wnd_ctx{};
+  HWND                         _fullscreen_window{};
+  bool                         _fullscreen_window_need_clear{};
 
-  bool   _call_begin{};
-  uint   _custom_transform_depth{};
-  double _delta_time{};
-  float2 _cursor_pos_on_window{};
-  bool   _can_hover_current_window{};
+  bool                     _call_begin{};
+  uint                     _custom_transform_depth{};
+  double                   _delta_time{};
+  std::optional<TimePoint> _frame_start;
+  uint64                   _frame_index{};
+  float2                   _cursor_pos_on_window{};
+  bool                     _can_hover_current_window{};
 
   std::move_only_function<void(float2)> _user_title_bar_draw_func;
   std::move_only_function<bool()>       _close_requested_handler;

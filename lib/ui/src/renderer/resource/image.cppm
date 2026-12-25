@@ -134,7 +134,12 @@ public:
   Image& operator=(Image const&) = delete;
   Image& operator=(Image&&)      = delete;
 
-  void init(uint width , uint height, ImageFormat format, Flag<ImageType> type, bool use_mipmap = false) noexcept;
+  static auto create_gpu_resource(uint width, uint height, ImageFormat format, Flag<ImageType> type, bool use_mipmap) noexcept -> Microsoft::WRL::ComPtr<ID3D12Resource>;
+  void init(uint width, uint height, ImageFormat format, Flag<ImageType> type, bool use_mipmap, Microsoft::WRL::ComPtr<ID3D12Resource> resource) noexcept;
+  void init(uint width, uint height, ImageFormat format, Flag<ImageType> type, bool use_mipmap = false) noexcept
+  {
+    init(width, height, format, type, use_mipmap, create_gpu_resource(width, height, format, type, use_mipmap));
+  }
   void init(IDXGISwapChain1* swapchain, uint index) noexcept;
   // void init(ImageType type, HANDLE handle, uint width, uint height) noexcept;
   void init(float width, float height, Image const& src) noexcept { init(width, height, static_cast<ImageFormat>(src._format), src._types); }

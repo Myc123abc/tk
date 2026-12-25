@@ -3,7 +3,7 @@ module;
 #include <filesystem>
 #include <vector>
 #include <format>
-#include <limits>
+#include <mutex>
 #include <utility>
 #include <coroutine>
 #include <cassert>
@@ -40,35 +40,47 @@ auto FileSystem::create_directories(std::string_view path) noexcept -> std::erro
   return error;
 }
 
-auto FileSystem::open(StringLiteral path, Flag<File::Access> access, Flag<File::Share> share) noexcept -> std::expected<File*, FileLoadErrorType>
+auto FileSystem::open(StringLiteral path, Flag<File::Access> access, Flag<File::Share> share) noexcept -> FileLoadTask
 {
-  auto it = _files.find(path.id());
-  if (it != _files.end() && it->second._handle != INVALID_HANDLE_VALUE)
+  // Registry entries stay alive until shutdown. Never hold the mutex across a suspension.
+  File* file;
   {
-    auto& file = it->second;
-    if ((file._access_flag & access) != access || file._share_flag != share)
-      return std::unexpected(FileLoadError::open_failed{
-        std::format("File '{}' is already open with incompatible access or sharing flags", path.view()) });
-    return &file;
+    auto lock = std::lock_guard{ _mutex };
+    file = &_files[path.id()];
+    auto const state = file->_state.load();
+    if (state == File::State::open)
+    {
+      if ((file->_access_flag & access) != access || file->_share_flag != share)
+        co_return std::unexpected(FileLoadError::open_failed{
+          std::format("File '{}' is already open with incompatible access or sharing flags", path.view()) });
+      co_return file;
+    }
+    if (state != File::State::closed)
+      co_return std::unexpected(FileLoadError::open_failed{ std::format("File '{}' is busy", path.view()) });
+    file->_state = File::State::opening;
   }
 
+  auto const filename = std::string{ path.view() };
+  co_await g_thread_pool.switch_to();
   auto const writable = access.contains(File::Access::write);
   if (writable)
   {
-    auto const parent = fs::path(path.view()).parent_path();
+    auto const parent = fs::path(filename).parent_path();
     if (!parent.empty())
     {
       auto const directory = parent.string();
       if (auto const error = create_directories(directory))
-        return std::unexpected(FileLoadError::open_failed{
+      {
+        file->_state = File::State::closed;
+        co_return std::unexpected(FileLoadError::open_failed{
           std::format("Could not create directory '{}': {}", directory, error.message()) });
+      }
     }
   }
-  auto [entry, inserted] = _files.try_emplace(path.id());
   auto const disposition = writable ? File::Dispostion::open_always : File::Dispostion::open_existing;
-  auto opened = entry->second.init(path.view(), access, share, disposition);
-  if (!opened && inserted) _files.erase(entry);
-  return opened;
+  auto opened = file->init(filename, access, share, disposition);
+  file->_state = opened ? File::State::open : File::State::closed;
+  co_return opened;
 }
 
 auto File::lock(FileLock mode) noexcept -> Task<FileLockGuard>
@@ -114,6 +126,7 @@ void File::release_data() noexcept
 {
   close();
   _data.reset();
+  _state = State::closed;
 }
 
 auto File::is_updated() const noexcept -> bool
@@ -201,6 +214,7 @@ auto File::init(std::string_view path, Flag<Access> access, Flag<Share> share, D
 
 auto File::async_read() noexcept -> Task<File*>
 {
+  _state = State::reading;
   start_read();
   co_await await();
   co_return this;
@@ -240,6 +254,7 @@ void File::destroy() noexcept
   _data.reset();
   _size            = {};
   _last_write_time = {};
+  _state           = State::closed;
 }
 
 void File::close() noexcept

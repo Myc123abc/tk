@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -10,21 +9,16 @@
 #include <vector>
 
 import tk.benchmark;
+import tk.clock;
 import tk.string_id;
-
-using ns = std::chrono::nanoseconds;
-using us = std::chrono::microseconds;
-using ms = std::chrono::milliseconds;
 
 auto constexpr TRIAL_COUNT = 9;
 
-template <typename TimeUnit = us>
 auto measure(auto&& f) noexcept
 {
-  auto beg = std::chrono::steady_clock::now();
+  auto beg = tk::Clock::now();
   f();
-  auto end = std::chrono::steady_clock::now();
-  return std::chrono::duration_cast<TimeUnit>(end - beg).count();
+  return tk::Clock::elapsed<tk::Microseconds, std::int64_t>(beg);
 }
 
 auto median_time(auto&& f) noexcept

@@ -40,15 +40,12 @@ public:
     assert(_tasks.empty());
   }
 
-  template <typename Func>
-  [[nodiscard]] auto run(Func func) noexcept -> Task<std::invoke_result_t<Func&>>
+  [[nodiscard]] auto switch_to() noexcept
   {
-    using Result = std::invoke_result_t<Func&>;
-
     struct Awaiter
     {
       ThreadPool& pool;
-    
+
       auto await_ready() const noexcept { return false; }
       void await_suspend(std::coroutine_handle<> h) noexcept
       {
@@ -56,7 +53,14 @@ public:
       }
       void await_resume() const noexcept {}
     };
-    co_await Awaiter{ *this };
+    return Awaiter{ *this };
+  }
+
+  template <typename Func>
+  [[nodiscard]] auto run(Func func) noexcept -> Task<std::invoke_result_t<Func&>>
+  {
+    using Result = std::invoke_result_t<Func&>;
+    co_await switch_to();
 
     if constexpr (std::is_void_v<Result>)
       std::invoke(func);

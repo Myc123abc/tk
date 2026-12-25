@@ -1,7 +1,8 @@
 module;
 
 #include <functional>
-#include <algorithm>
+#include <cstdint>
+#include <optional>
 
 export module tk.ui:tween;
 
@@ -30,63 +31,14 @@ public:
 
   using Ease = std::function<double(double)>;
 
-  auto init(double forward_dur, double reverse_dur, Mode mode = {}, Ease ease = linear) noexcept -> Tween&
-  {
-    _forward_dur = forward_dur;
-    _reverse_dur = reverse_dur;
-    _mode        = mode;
-    _ease        = ease ? ease : linear;
-    if (mode == Mode::loop) start();
-    return *this;
-  }
+  auto init(double forward_dur, double reverse_dur, Mode mode = {}, Ease ease = linear) noexcept -> Tween&;
+  auto init(double dur, Mode mode = {}, Ease ease = linear) noexcept -> Tween&;
 
-  auto init(double dur, Mode mode = {}, Ease ease = linear) noexcept -> Tween&
-  {
-    return init(dur, dur, mode, ease);
-  }
-
-  auto start() noexcept -> Tween&
-  {
-    _state = State::started;
-    return *this;
-  }
-
-  auto reset() noexcept -> Tween&
-  {
-    _state    = State::not_started;
-    _y        = 0.0;
-    _x        = 0.0;
-    _reversed = false;
-    return *this;
-  }
-
-  auto update(double delta = ui::delta_time()) noexcept -> Tween&
-  {
-    if (_state == State::started)
-    {
-      auto dur = _reversed ? _reverse_dur : _forward_dur;
-      auto dx  = dur ? (delta / dur) : 1.0;
-      _x += _reversed ? -dx : dx;
-      _x = std::clamp(_x, 0.0, 1.0);
-      _y = _ease(_x);
-
-      if (_x == 1.0 || _reversed && _x == 0.0)
-      {
-        if (_mode == Mode::loop)
-          _x = _reversed ? 1.0 : 0.0;
-        else
-          _state = State::finished;
-      }
-    }
-    return *this;
-  }
-
-  auto reverse() noexcept -> Tween&
-  {
-    _reversed = !_reversed;
-    if (_state == State::finished) _state = State::not_started;
-    return *this;
-  }
+  auto start() noexcept -> Tween&;
+  auto reset() noexcept -> Tween&;
+  auto update() noexcept -> Tween&;
+  auto update(double delta) noexcept -> Tween&;
+  auto reverse() noexcept -> Tween&;
 
   auto is_not_started() const noexcept { return _state == State::not_started; }
   auto is_started()     const noexcept { return _state == State::started;     }
@@ -95,11 +47,20 @@ public:
   auto get()            const noexcept { return _y;                           }
 
 private:
-  double _forward_dur{};
-  double _reverse_dur{};
-  double _x{};
-  double _y{};
-  Ease   _ease;
+  struct FrameStamp;
+  static auto get_frame_stamp() noexcept -> FrameStamp;
+
+  void sample(double phase, double elapsed) noexcept;
+
+  double                _forward_dur{};
+  double                _reverse_dur{};
+  double                _anchor_time{};
+  double                _anchor_phase{};
+  double                _last_frame_time{};
+  std::optional<uint64> _last_frame_index;
+  double                _x{};
+  double                _y{};
+  Ease                  _ease;
 
   enum class State
   {
@@ -123,22 +84,9 @@ public:
   LoopTrigger& operator=(LoopTrigger const&) = delete;
   LoopTrigger& operator=(LoopTrigger&&)      = delete;
 
-  void init(uint dur, bool b) noexcept
-  {
-    _dur  = dur;
-    _time = {};
-    _b    = b;
-  }
+  void init(uint dur, bool b) noexcept;
 
-  void update(double delta = ui::delta_time()) noexcept
-  {
-    _time += delta; 
-    if (_time > _dur)
-    {
-      _b    = !_b;
-      _time = {};
-    }
-  }
+  void update(double delta = ui::delta_time()) noexcept;
 
   constexpr operator bool() const noexcept { return _b; }
 
