@@ -9,8 +9,10 @@ export module tk.ui:widget;
 
 import :text;
 import :text_layout;
+import :scrollbar;
 import tk.ui.color;
 import tk.base;
+import tk.clock;
 import tk.string_id;
 
 export namespace tk::ui {
@@ -30,6 +32,24 @@ struct ButtonState
   }  
 };
 
+struct ButtonConfig
+{
+  Color        color;
+  Color        hover_color;
+  Color        click_color;
+  Microseconds hover_in_duration{};
+  Microseconds hover_out_duration{ 20ms };
+};
+
+struct ButtonIconConfig
+{
+  std::function<void(float, float, Color)> update_func;
+  float                                    width;
+  float                                    height;
+  Color                                    color;
+  Color                                    hover_color;
+};
+
 /**
  * a button feature can custom shape
  * @param name name cannot be duplicate in the window
@@ -37,61 +57,10 @@ struct ButtonState
  * @return button state
  */
 auto button(StringID name, float x, float y, float width, float height, bool blocks_window_move = true) noexcept -> ButtonState;
-
-/**
- * normal button
- * @param name name cannot be duplicate in the window
- * @return button state
- */
-auto button(
-  StringID name,
-  float    x,
-  float    y,
-  float    width,
-  float    height,
-  Color    color,
-  Color    hover_color,
-  Color    click_color = {}) noexcept -> ButtonState;
-
-// Draw a button with a centered text label.
-auto button_text(
-  StringID      name,
-  StringLiteral label,
-  float2        pos,
-  float2        extent,
-  float         text_size,
-  Color         text_color,
-  Color         color,
-  Color         hover_color,
-  Color         click_color = {}) noexcept -> ButtonState;
-
-// Derive the ID from the label and widget kind within the current ID scope.
-auto button_text(StringLiteral label, float2 pos, float2 extent, float text_size,
-                 Color text_color, Color color, Color hover_color,
-                 Color click_color = {}) noexcept -> ButtonState;
-
-/**
- * draw a button, can draw an icon in the center of button
- * default have a color lerp animation when cursor hover on button and leave on it
- * @param name name cannot be duplicate in the window
- * @param icon_update_func the function be called for draw icon by ui draw api,
- *                         Color is used for icon color lerp changed,
- * @return button state
- */
-auto button(
-  StringID                                 name,
-  float                                    x,
-  float                                    y,
-  float                                    width,
-  float                                    height,
-  Color                                    button_color,
-  Color                                    button_hover_color,
-  Color                                    mouse_down_color,
-  std::function<void(float, float, Color)> icon_update_func,
-  float                                    icon_width,
-  float                                    icon_height,
-  Color                                    icon_color,
-  Color                                    icon_hover_color) noexcept -> ButtonState;
+auto button(StringID name, float x, float y, float width, float height, ButtonConfig const& cfg) noexcept -> ButtonState;
+auto button_text(StringID name, StringLiteral label, float2 pos, float2 extent, float text_size, Color text_color, ButtonConfig const& cfg) noexcept -> ButtonState;
+auto button_text(StringLiteral label, float2 pos, float2 extent, float text_size, Color text_color, ButtonConfig const& cfg) noexcept -> ButtonState;
+auto button(StringID name, float x, float y, float width, float height, ButtonConfig const& cfg, ButtonIconConfig const& icon_cfg) noexcept -> ButtonState;
 
 struct CheckBoxConfig
 {
@@ -164,7 +133,7 @@ auto slider(StringID name, float x, float y, float width, float height, float be
 struct SelectListConfig
 {
   float                 text_size{ 14 };
-  float                 width{};     // content width excluding padding, 0 fits the widest label
+  float                 width{};     // label width excluding padding and scrollbar gutter, 0 fits the widest label
   float4                padding{};   // left, top, right, bottom
   std::string_view      family;
   FontStyle             style{};
@@ -175,13 +144,15 @@ struct SelectListConfig
   Color                 selected_color; // background of the selected item, alpha 0 disables the highlight
   Color                 border_color{};
   TextLayout::Alignment align{ TextLayout::Alignment::left };
+  float                 max_height{}; // 0 fits all rows; overflow adds a scrollbar to the right
+  ScrollbarConfig       scrollbar;
 };
 
 struct SelectListState
 {
   int    hovered{ -1 };  // hovered item index, -1 if none
   int    clicked{ -1 };  // clicked item index this frame, -1 if none
-  float2 extent;         // extent of the whole list
+  float2 extent;         // full list extent including padding and any scrollbar gutter
 
   constexpr operator bool() const noexcept
   {

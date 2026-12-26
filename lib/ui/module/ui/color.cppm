@@ -11,10 +11,13 @@ export namespace tk::ui {
 
 struct Color
 {
+private:
+  static constexpr auto inv_255 = 1.f / 255;
+
+public:
   Color() = default;
 
-  inline static constexpr auto inv_255 = 1.f / 255;
-
+  // Packed 0xRRGGBBAA.
   constexpr Color(uint color) noexcept
   {
     r = static_cast<float>((color >> 24) & 0xFF) * inv_255;
@@ -30,6 +33,14 @@ struct Color
     : r(r), g(g), b(b), a(a) {}
 
   operator float4() const noexcept { return { r, g, b, a }; }
+
+  // Packed 0xRRGGBB with opacity clamped to [0, 1]. Defaults to fully opaque.
+  [[nodiscard]] static constexpr auto rgb(uint packed_rgb, float opacity = 1.f) noexcept -> Color
+  {
+    auto color = Color{ packed_rgb << 8 };
+    color.a = std::clamp(opacity, 0.f, 1.f);
+    return color;
+  }
 
   auto to_uint() const noexcept -> uint
   {

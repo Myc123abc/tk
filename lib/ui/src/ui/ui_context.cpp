@@ -22,7 +22,6 @@ module tk.ui.context;
 
 import tk.error_handling;
 import tk.clock;
-import tk.hash;
 import tk.renderer;
 import tk.ui.input_system;
 import tk.ui.config;
@@ -36,7 +35,7 @@ namespace tk::ui {
 namespace {
 
 constexpr auto Viewport_Zoom_Factor        = 1.1f;
-constexpr auto Window_Active_Response_Time = 200'000;
+constexpr auto Window_Active_Response_Time = 200ms;
 
 }
 
@@ -667,8 +666,8 @@ void UIContext::add_title_bar() noexcept
 {
   auto btn_width   = Title_Bar_Button_Width;
   auto btn_height  = Title_Bar_Height;
-  auto icon_width  = Title_Bar_Button_Icon_Width;
-  auto icon_height = Title_Bar_Button_Icon_Height;
+  auto icon_width  = static_cast<float>(Title_Bar_Button_Icon_Width);
+  auto icon_height = static_cast<float>(Title_Bar_Button_Icon_Height);
 
   auto is_active        = _wnd->is_active();
   auto value            = ping_pong(is_active, generic_id("tk::ui::update_title_bar_background_color"), Window_Active_Response_Time);
@@ -703,15 +702,23 @@ void UIContext::add_title_bar() noexcept
   if (_user_title_bar_draw_func)
     _user_title_bar_draw_func({ std::max(0.f, buttons_x), btn_height });
 
+  auto const button_style = ButtonConfig
+  {
+    .color              = background_color,
+    .hover_color        = btn_hovered_color,
+    .click_color        = btn_mouse_down_color,
+    .hover_in_duration  = 200ms,
+    .hover_out_duration = 200ms,
+  };
+
   // minimize button
-  if (cfg.display_minimize_button && button("tk::ui::title_bar_minimize_button", buttons_x, 0, btn_width, btn_height, background_color, btn_hovered_color, btn_mouse_down_color,
-    [] (float width, float height, Color col) { ui::line({ 0, height / 2 }, { width, height / 2 }, col, 1); },
-    icon_width, icon_height, 0x395063ff, 0x395063ff))
+  if (cfg.display_minimize_button && button("tk::ui::title_bar_minimize_button", buttons_x, 0, btn_width, btn_height, button_style, ButtonIconConfig{
+    [] (float width, float height, Color col) { ui::line({ 0, height / 2 }, { width, height / 2 }, col, 1); }, icon_width, icon_height, 0x395063ff, 0x395063ff }))
     _wnd->minimize();
 
   // maximize / restore button
   auto const maximize_x = w - btn_width * (1 + cfg.display_close_button);
-  if (show_maximize && button("tk::ui::title_bar_maximize_restore_button", maximize_x, 0, btn_width, btn_height, background_color, btn_hovered_color, btn_mouse_down_color,
+  if (show_maximize && button("tk::ui::title_bar_maximize_restore_button", maximize_x, 0, btn_width, btn_height, button_style, ButtonIconConfig{
     [&] (float width, float height, Color col)
     {
       if (_wnd->is_maximized())
@@ -726,38 +733,24 @@ void UIContext::add_title_bar() noexcept
       else
         ui::rectangle({}, { width, height }, col, 1);
     },
-    icon_width, icon_height, 0x395063ff, 0x395063ff))
+    icon_width, icon_height, 0x395063ff, 0x395063ff }))
       _wnd->is_maximized() ? _wnd->restore() : _wnd->maximize();
 
   // close button
-  if (cfg.display_close_button && button("tk::ui::title_bar_close_button", w - btn_width, 0, btn_width, btn_height, background_color, close_btn_hovered_color, close_btn_mouse_down_color,
+  auto close_style = button_style;
+  close_style.hover_color = close_btn_hovered_color;
+  close_style.click_color = close_btn_mouse_down_color;
+  if (cfg.display_close_button && button("tk::ui::title_bar_close_button", w - btn_width, 0, btn_width, btn_height, close_style, ButtonIconConfig{
     [] (float width, float height, Color col)
     {
       ui::line({}, { width, height }, col);
       ui::line({ width, 0 }, { 0, height }, col);
-    }, icon_width, icon_height, 0x395063ff, 0xffffffff))
+    }, icon_width, icon_height, 0x395063ff, 0xffffffff }))
     _wnd_ctx->close_requested = true;
 
   if (btn_count)
     ui::add_move_invalid_area({ buttons_x, 0 }, { w, btn_height });
   draw_title_bar = false;
-}
-
-template <typename... Parts>
-auto UIContext::scoped_id(Parts... parts) const noexcept -> size_t
-{
-  // pushed ids already contain the window handle, so the top of the stack is a full seed
-  if (!_id_stack.empty())
-    return hash(_id_stack.back(), parts...);
-  // Use the scoped window name until auto-size measurement creates its HWND.
-  if (!_wnd_ctx->handle)
-    return hash(_wnd_ctx->owner, _wnd_ctx->name, parts...);
-  return hash(_wnd_ctx->handle, parts...);
-}
-
-auto UIContext::get_id(StringID name) const noexcept -> size_t
-{
-  return scoped_id(name);
 }
 
 void UIContext::push_id(StringID name) noexcept
@@ -779,7 +772,7 @@ auto UIContext::generic_id(StringID name) noexcept -> size_t
 
 auto UIContext::generic_id(StringID kind, StringLiteral label) noexcept -> size_t
 {
-  return register_id(scoped_id(kind, label.id()));
+  return register_id(get_id(kind, label.id()));
 }
 
 auto UIContext::register_id(size_t id) noexcept -> size_t
@@ -788,11 +781,12 @@ auto UIContext::register_id(size_t id) noexcept -> size_t
   return id;
 }
 
-auto UIContext::get_tween(size_t id, double forward_dur, double reverse_dur, Tween::Ease ease) noexcept -> Tween*
+auto UIContext::get_tween(size_t id, Microseconds forward_dur, Microseconds reverse_dur, Tween::Ease ease) noexcept -> Tween*
 {
-  if (!_tweens.contains(id))
-    _tweens[id].init(forward_dur, reverse_dur, {}, ease);
-  return &_tweens[id];
+  auto const [it, inserted] = _tweens.try_emplace(id);
+  if (inserted)
+    it->second.init(forward_dur.count(), reverse_dur.count(), {}, ease);
+  return &it->second;
 }
 
 void UIContext::remove_tween(size_t id) noexcept
@@ -806,9 +800,17 @@ void UIContext::reset_tween(size_t id) noexcept
   if (_tweens.contains(id)) _tweens[id].reset();
 }
 
-auto UIContext::ping_pong(bool b, size_t id, double forward_dur, double reverse_dur, Tween::Ease ease) noexcept -> double
+auto UIContext::ping_pong(bool b, size_t id, Microseconds forward_dur, Microseconds reverse_dur, Tween::Ease ease) noexcept -> double
 {
-  auto tween = g_ctx.get_tween(id, forward_dur, reverse_dur, ease);
+  Tween* tween = nullptr;
+  if (b)
+    tween = get_tween(id, forward_dur, reverse_dur, ease);
+  else
+  {
+    auto const it = _tweens.find(id);
+    if (it == _tweens.end()) return 0.;
+    tween = &it->second;
+  }
 
   if (b)
   {
@@ -907,13 +909,13 @@ auto UIContext::get_text_bounding_rect(StringLiteral text, float size, TextConfi
   return {};
 }
 
-void UIContext::render(TextLayout const& layout, std::optional<Rect> clip_rect) noexcept
+void UIContext::render(TextLayout const& layout, std::optional<Rect> clip_rect, size_t first, size_t count) noexcept
 {
   check_draw();
   auto const dpi_scale  = _wnd->scale();
   auto const scale      = dpi_scale * layout.scale();
   auto const layout_pos = layout.pos() + _wnd_ctx->render_pos;
-  for (auto const& [text, text_pos, _, handle, ignore] : layout.texts())
+  for (auto const& [text, text_pos, _, handle, ignore] : std::span{ layout.texts() }.subspan(first, count))
   {
     if (ignore || !layout.color().a) continue;
     auto const h = std::bit_cast<TextEngine::TextParseResultHandle>(handle);

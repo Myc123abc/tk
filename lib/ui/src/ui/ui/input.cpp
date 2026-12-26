@@ -28,4 +28,12 @@ auto get_mouse_wheel_delta() noexcept -> float
   return {};
 }
 
+auto get_horizontal_mouse_wheel_delta() noexcept -> float
+{
+  g_ctx.check_draw();
+  if (g_ctx.window()->is_active())
+    return g_input_sys.horizontal_mouse_wheel_delta();
+  return {};
+}
+
 }

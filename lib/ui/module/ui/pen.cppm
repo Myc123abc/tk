@@ -11,6 +11,7 @@ module;
 export module tk.ui.pen;
 
 import tk.base;
+import tk.clock;
 import tk.rect;
 import tk.string_id;
 import tk.ui;
@@ -63,34 +64,38 @@ struct PenConfig
   {
     float  text_size{ 15 };
     Color  text_color{ 0x182824ff };
-    Color  color{ 0xe2ebe7ff };
-    Color  hover_color{ 0xd1dfd8ff };
-    Color  click_color{ 0xc6d4ceff };
     float2 padding{ 12, 6 };
     float2 gap{ 8, 8 };
+    ButtonConfig style
+    {
+      .color       = 0xe2ebe7ff,
+      .hover_color = 0xd1dfd8ff,
+      .click_color = 0xc6d4ceff,
+    };
   } button;
 
   struct TextInput
   {
-    float2     extent{ 688, 51 };
-    float2     area_extent{ 688, 141 };
-    float      size{ 20 };
-    Color      color{ 0x182824ff };
-    Color      focus_color{ 0x25705aff };
-    Color      border_color{ 0xc6d4ceff };
-    float      border_thickness{ 1.f };
-    float      focus_thickness{ 2.f };
-    float      border_radius{ 6.f };
-    double     focus_duration{ 200'000 };
-    TextConfig text{ .family = "Source Code Pro" };
-    bool       wrap{ true };
-    float2     gap{ 16, 16 };
+    float2       extent{ 688, 51 };
+    float2       area_extent{ 688, 141 };
+    float        size{ 20 };
+    Color        color{ 0x182824ff };
+    Color        focus_color{ 0x25705aff };
+    Color        border_color{ 0xc6d4ceff };
+    float        border_thickness{ 1.f };
+    float        focus_thickness{ 2.f };
+    float        border_radius{ 6.f };
+    Microseconds focus_duration{ 200ms };
+    TextConfig   text{ .family = "Source Code Pro" };
+    bool         wrap{ true };
+    float2       gap{ 16, 16 };
 
     TextInputOptions options
     {
       .padding         = { 14, 10 },
       .caret           = TextCaretConfig{ .color = focus_color },
       .selection_color = 0x91d2bb75,
+      .scrollbar       = ScrollbarConfig{},
     };
   } text_input;
 };
@@ -241,7 +246,7 @@ public:
     auto ext = _shared_btn_extent ? *_shared_btn_extent : ui::text(text, cfg.text_size).extent;
     auto pos = advance_pos();
     _last_btn_rect = Rect{ pos, pos + ext };
-    auto res = ui::button_text(text, pos, ext, cfg.text_size, cfg.text_color, cfg.color, cfg.hover_color, cfg.click_color);
+    auto res = ui::button_text(text, pos, ext, cfg.text_size, cfg.text_color, cfg.style);
     adjust_pos(ext);
     _next_gap = cfg.gap;
     return res;

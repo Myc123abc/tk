@@ -35,28 +35,29 @@ struct WindowContext
   WindowContext() = default;
   WindowContext(HWND handle) noexcept : handle(handle) {}
 
-  StringID                 name{};
-  HWND                     handle{};
-  WindowContext*           owner{};
-  bool                     modal{};
-  std::size_t              modal_children{};
-  bool                     is_called{};
-  bool                     can_be_closed{};
-  bool                     handles_close_requests{};
-  bool                     close_requested{};
-  bool                     is_closed{};
-  float2                   render_pos{};
-  bool                     need_clear{};
-  bool                     set_fullscreen{};
-  bool                     first_time_call{ true };
-  bool                     auto_size{};
-  bool                     auto_size_waiting_for_content{};
-  std::optional<float2>    init_extent;
-  std::optional<float2>    init_pos;
-  std::optional<TimePoint> animation_timestamp;
-  Rect                     monitor_work_rect;
-  Rect                     content_bounds;
-  FrameData                frame_data;
+  StringID                           name{};
+  HWND                               handle{};
+  WindowContext*                     owner{};
+  bool                               modal{};
+  std::size_t                        modal_children{};
+  bool                               is_called{};
+  bool                               can_be_closed{};
+  bool                               handles_close_requests{};
+  bool                               close_requested{};
+  bool                               is_closed{};
+  float2                             render_pos{};
+  bool                               need_clear{};
+  bool                               set_fullscreen{};
+  bool                               first_time_call{ true };
+  bool                               auto_size{};
+  bool                               auto_size_waiting_for_content{};
+  std::optional<float2>              init_extent;
+  std::optional<float2>              init_pos;
+  std::optional<TimePoint>           animation_timestamp;
+  Rect                               monitor_work_rect;
+  Rect                               content_bounds;
+  FrameData                          frame_data;
+  std::unordered_map<size_t, float2> scroll_offsets;
 };
 
 class UIContext : public Singleton<UIContext>
@@ -108,23 +109,28 @@ public:
 
   auto generic_id(StringID name) noexcept -> size_t;
   auto generic_id(StringID kind, StringLiteral label) noexcept -> size_t;
-  auto get_id(StringID name) const noexcept -> size_t;
+  template <typename... Parts>
+  auto get_id(StringID name, Parts const&... parts) const noexcept -> size_t
+  {
+    return scoped_id(name, parts...);
+  }
   void push_id(StringID name) noexcept;
   void pop_id() noexcept;
+  auto scroll_offset(size_t id) noexcept -> float2& { return _wnd_ctx->scroll_offsets[id]; }
 
   auto delta_time() const noexcept { return _delta_time; }
 
-  auto get_tween(size_t id, double forward_dur, double reverse_dur, Tween::Ease ease = {}) noexcept -> Tween*;
-  auto get_tween(size_t id, double dur, Tween::Ease ease = {}) noexcept { return get_tween(id, dur, dur, ease); }
+  auto get_tween(size_t id, Microseconds forward_dur, Microseconds reverse_dur, Tween::Ease ease = {}) noexcept -> Tween*;
+  auto get_tween(size_t id, Microseconds dur, Tween::Ease ease = {}) noexcept { return get_tween(id, dur, dur, ease); }
   void remove_tween(size_t id) noexcept;
   void reset_tween(size_t id) noexcept;
-  auto ping_pong(bool b, size_t id, double forward_dur, double reverse_dur, Tween::Ease ease = {}) noexcept -> double;
-  auto ping_pong(bool b, size_t id, double dur, Tween::Ease ease = {}) noexcept { return ping_pong(b, id, dur, dur, ease); }
+  auto ping_pong(bool b, size_t id, Microseconds forward_dur, Microseconds reverse_dur, Tween::Ease ease = {}) noexcept -> double;
+  auto ping_pong(bool b, size_t id, Microseconds dur, Tween::Ease ease = {}) noexcept { return ping_pong(b, id, dur, dur, ease); }
 
   auto image(std::string_view path, float2 left_top, float2 right_bottom, uint8 alpha, std::optional<ImageConfig> cfg) noexcept -> std::expected<void, ImageLoadErrorType>;
   auto text(StringLiteral text, float2 pos, float size, Color inner_color, TextConfig const& cfg, std::optional<size_t> id = {}, std::span<TextStyleRange const> styles = {}) noexcept -> TextResult;
   auto get_text_bounding_rect(StringLiteral text, float size, TextConfig const& cfg) noexcept -> std::optional<Rect>;
-  void render(TextLayout const& layout, std::optional<Rect> clip_rect = {}) noexcept;
+  void render(TextLayout const& layout, std::optional<Rect> clip_rect = {}, size_t first = 0, size_t count = std::dynamic_extent) noexcept;
 
   void fullscreen_window() noexcept;
   void restore_fullscreen_window() noexcept;
@@ -163,7 +169,16 @@ private:
 
 private:
   template <typename... Parts>
-  auto scoped_id(Parts... parts) const noexcept -> size_t;
+  auto scoped_id(Parts const&... parts) const noexcept -> size_t
+  {
+    // The top of the stack already contains the window and enclosing scopes.
+    if (!_id_stack.empty())
+      return hash(_id_stack.back(), parts...);
+    // Before auto-size measurement creates a window, use its scoped name.
+    if (!_wnd_ctx->handle)
+      return hash(_wnd_ctx->owner, _wnd_ctx->name, parts...);
+    return hash(_wnd_ctx->handle, parts...);
+  }
   auto register_id(size_t id) noexcept -> size_t;
 
   //
@@ -245,15 +260,17 @@ public:
 private:
   struct ButtonState
   {
-    size_t id{};
-    float2 left_top{};
-    float2 right_bottom{};
-    bool   move_out{};
+    size_t               id{};
+    float2               left_top{};
+    float2               right_bottom{};
+    bool                 move_out{};
+    std::optional<float> scrollbar_grab_offset;
   } _btn_state;
 public:
   auto add_mouse_left_button_state(size_t id, float2 left_top, float2 right_bottom) noexcept -> bool;
   auto is_cursor_move_out(size_t id) noexcept -> bool;
   auto is_last_mouse_down_id(size_t id) const noexcept { return _btn_state.id == id; }
+  auto scrollbar_grab_offset() noexcept -> std::optional<float>& { return _btn_state.scrollbar_grab_offset; }
 
   //
   // Shape Operation

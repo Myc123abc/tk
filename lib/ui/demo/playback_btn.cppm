@@ -5,6 +5,7 @@ module;
 export module tk.ui.demo.playback_button;
 
 import tk.base;
+import tk.clock;
 import tk.hash;
 import tk.string_id;
 import tk.ui;
@@ -28,7 +29,7 @@ public:
     if (state.hovered) color = hovered_color;
 
     if (state.clicked) _paused = !_paused;
-    auto v = ui::ping_pong(_lerp_name, !_paused, 100'000);
+    auto v = ui::ping_pong(_lerp_name, !_paused, 100ms);
 
     _lerp_pts = std::vector<LerpPoint>
     {

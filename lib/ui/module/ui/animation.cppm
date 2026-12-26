@@ -1,6 +1,7 @@
 export module tk.ui:animation;
 
 import :tween;
+import tk.clock;
 import tk.ui.color;
 import tk.string_id;
 
@@ -28,8 +29,8 @@ auto lerp(float2 x, float2 y, float v) noexcept -> float2;
  * @param ease ease funcation for tween
  * @return lerp value (0.0 ~ 1.0)
  */
-auto ping_pong(StringID name, bool b, double forward_dur, double reverse_dur, Tween::Ease ease = Tween::linear) noexcept -> double;
-inline auto ping_pong(StringID name, bool b, double duration, Tween::Ease ease = Tween::linear) noexcept { return ping_pong(name, b, duration, duration, ease); }
+auto ping_pong(StringID name, bool b, Microseconds forward_dur, Microseconds reverse_dur, Tween::Ease ease = Tween::linear) noexcept -> double;
+inline auto ping_pong(StringID name, bool b, Microseconds duration, Tween::Ease ease = Tween::linear) noexcept { return ping_pong(name, b, duration, duration, ease); }
 
 // reset tween
 void reset_tween(StringID name) noexcept;

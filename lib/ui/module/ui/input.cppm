@@ -33,4 +33,7 @@ auto get_key(Key key) noexcept -> GetKeyResult;
  */
 auto get_mouse_wheel_delta() noexcept -> float;
 
+// Get this frame's horizontal wheel delta in detents. Positive scrolls right.
+auto get_horizontal_mouse_wheel_delta() noexcept -> float;
+
 }

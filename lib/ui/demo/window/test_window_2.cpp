@@ -24,7 +24,7 @@ auto point_in_circle(float2 center, float radius, float theta) noexcept -> float
 
 void draw_select_list() noexcept
 {
-  int selected = -1;
+  static int selected = -1;
   static StringLiteral const items[]{
     "一覧",
     "により",
@@ -50,7 +50,9 @@ void draw_select_list() noexcept
     .item_color     = 0xf6f8faff,
     .hover_color    = 0xebf0f4ff,
     .click_color    = 0xe2e5e9ff,
+    .selected_color = 0xd5e6f5ff,
     .border_color   = 0xe1e4e8ff,
+    .max_height     = 200,
   });
 }
 
@@ -171,7 +173,7 @@ void TestWindow2::draw() noexcept
   text_pos.y += text_res.extent.y;
   // ui::discard_end();
 
-  if (ui::button("blur onoff", 100, 100, 50, 50, 0x0000ffff, 0x00ff00ff))
+  if (ui::button("blur onoff", 100, 100, 50, 50, { 0x0000ffff, 0x00ff00ff }))
   {
     if (wnd_cfg.backdrop.style == ui::BackdropStyle::blur)
       wnd_cfg.backdrop = ui::Backdrop::Default_Acrylic();

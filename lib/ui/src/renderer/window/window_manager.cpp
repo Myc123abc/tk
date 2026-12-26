@@ -465,9 +465,13 @@ LRESULT CALLBACK WindowManager::wnd_proc(HWND handle, UINT msg, WPARAM w_param, 
   }
 
   case WM_MOUSEWHEEL:
+  case WM_MOUSEHWHEEL:
   {
     auto delta = static_cast<float>(GET_WHEEL_DELTA_WPARAM(w_param)) / WHEEL_DELTA;
-    g_input_sys.add_mouse_wheel_delta(delta);
+    if (msg == WM_MOUSEHWHEEL)
+      g_input_sys.add_horizontal_mouse_wheel_delta(delta);
+    else
+      g_input_sys.add_mouse_wheel_delta(delta);
     return 0;
   }
 

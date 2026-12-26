@@ -74,6 +74,8 @@ public:
 
   void add_mouse_wheel_delta(float delta) noexcept { _mouse_wheel_delta += delta; }
   auto mouse_wheel_delta() const noexcept { return _mouse_wheel_delta; }
+  void add_horizontal_mouse_wheel_delta(float delta) noexcept { _horizontal_mouse_wheel_delta += delta; }
+  auto horizontal_mouse_wheel_delta() const noexcept { return _horizontal_mouse_wheel_delta; }
 
 private:
   struct ImePosition
@@ -103,6 +105,7 @@ private:
   std::bitset<Key_Count>            _active_keys;
   int2                              _mouse_move_delta{};
   float                             _mouse_wheel_delta{};
+  float                             _horizontal_mouse_wheel_delta{};
   wchar_t                           _high_surrogate{};
   std::optional<ImePosition>        _ime_position;
   HKL                               _positioned_ime_layout{};

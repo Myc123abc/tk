@@ -7,6 +7,7 @@ export import :image;
 export import :input;
 export import :line_chart;
 export import :path;
+export import :scrollbar;
 export import :shape_operation;
 export import :text_layout;
 export import :text;

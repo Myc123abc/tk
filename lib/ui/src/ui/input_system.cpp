@@ -41,10 +41,11 @@ void InputSystem::update() noexcept
   using enum KeyState;
 
   text_events.clear();
-  text_event_window  = {};
-  text_click_window  = {};
-  _mouse_move_delta  = {};
-  _mouse_wheel_delta = {};
+  text_event_window             = {};
+  text_click_window             = {};
+  _mouse_move_delta             = {};
+  _mouse_wheel_delta            = {};
+  _horizontal_mouse_wheel_delta = {};
 
   for (auto i = 0; i < Key_Count; ++i)
   {

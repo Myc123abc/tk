@@ -12,6 +12,7 @@ module;
 
 export module tk.ui:text;
 
+import :scrollbar;
 import tk.ui.color;
 import tk.base;
 import tk.string_id;
@@ -203,6 +204,9 @@ struct TextInputOptions
   // Replaces built-in painting for the visible, clipped caret. Without a
   // caret configuration the callback receives a blinking line caret.
   std::function<void(Rect)> draw_caret;
+  // Shows scrollbars on overflow in text_area(). Reserves a right gutter inside
+  // the supplied extent and, when wrapping is off, a bottom gutter as well.
+  std::optional<ScrollbarConfig> scrollbar;
 };
 
 struct TextInputResult

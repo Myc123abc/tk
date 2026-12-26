@@ -394,7 +394,8 @@ void draw_nested_viewport(StringID viewport_name, StringID button_name, bool& bu
 
   auto const button_pos = pos + float2{ 20, 72 };
   auto const button_color = button_enabled ? Green : Blue;
-  if (ui::button(button_name, button_pos.x, button_pos.y, 150, 36, button_color, Pink, Orange))
+  if (ui::button(button_name, button_pos.x, button_pos.y, 150, 36,
+    ui::ButtonConfig{ .color = button_color, .hover_color = Pink, .click_color = Orange }))
     button_enabled = !button_enabled;
   if (button_enabled)
     ui::text("Nested button on", button_pos + float2{ 16, 8 }, 13, Text_Color);
@@ -429,7 +430,8 @@ void draw_scene(
 
   auto const button_pos = origin + float2{ 430, 14 };
   auto const button_color = viewport_state.button_enabled ? Green : Blue;
-  if (ui::button(button_name, button_pos.x, button_pos.y, 130, 32, button_color, Pink, Orange))
+  if (ui::button(button_name, button_pos.x, button_pos.y, 130, 32,
+    ui::ButtonConfig{ .color = button_color, .hover_color = Pink, .click_color = Orange }))
     viewport_state.button_enabled = !viewport_state.button_enabled;
   if (viewport_state.button_enabled)
     ui::text("Button on", button_pos + float2{ 24, 6 }, 14, Text_Color);

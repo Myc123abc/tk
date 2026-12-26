@@ -14,13 +14,13 @@ module;
 module tk.ui;
 
 import :geometry;
+import :scrollbar;
 import :text;
 import :ui.text_input;
 import :ui.util;
 import tk.base;
 import tk.error_handling;
 import tk.flag;
-import tk.hash;
 import tk.rect;
 import tk.renderer;
 import tk.string_id;
@@ -51,30 +51,56 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
 
   auto& input = g_input_sys;
 
-  // get base information
-  auto hit      = g_ctx.register_widget({ pos, pos + extent });
-  auto window   = g_ctx.window();
-  auto handle   = window->handle();
-  auto value_id = reinterpret_cast<uint64>(&value);
-  auto id       = g_ctx.get_id(StringID{ multiline ? hash(value_id, multiline) : value_id });
-  auto hovered  = g_ctx.can_hover_current_window() && !hit.empty() && hit.contains(g_ctx.cursor_pos_on_window());
+  constexpr auto area_kind = StringID{ "text_area" };
 
-  if (handle && !hit.empty()) window->add_text_cursor_area(hit);
+  // get base information
+  auto       hit                  = g_ctx.register_widget({ pos, pos + extent });
+  auto       window               = g_ctx.window();
+  auto       handle               = window->handle();
+  auto const value_name           = StringID{ reinterpret_cast<uint64>(&value) };
+  auto const id                   = multiline ? g_ctx.get_id(value_name, area_kind) : g_ctx.get_id(value_name);
+  auto       hovered              = g_ctx.can_hover_current_window() && !hit.empty() && hit.contains(g_ctx.cursor_pos_on_window());
+  auto const padding              = float2{ std::clamp(options.padding.x, 0.f, extent.x / 4.f), std::clamp(options.padding.y, 0.f, extent.y / 4.f) };
+  auto       top                  = pos.y + padding.y;
+  auto const left                 = pos.x + padding.x;
+  auto       width                = extent.x - 2 * padding.x;
+  auto       bottom               = pos.y + extent.y - padding.y;
+  auto       scrollbar_cfg        = multiline ? options.scrollbar : std::nullopt;
+  auto const horizontal_scrollbar = scrollbar_cfg && scrollbar_cfg->thickness > 0.f && !wrap;
+  auto       text_hit             = hit;
+  float2*    scroll_offset        = nullptr;
+
+  if (scrollbar_cfg && scrollbar_cfg->thickness > 0.f)
+  {
+    scrollbar_cfg->thickness = std::min(scrollbar_cfg->thickness, width / 2.f);
+    if (horizontal_scrollbar)
+    {
+      scrollbar_cfg->thickness = std::min(scrollbar_cfg->thickness, (bottom - top) / 2.f);
+      bottom -= scrollbar_cfg->thickness;
+    }
+    width         -= scrollbar_cfg->thickness;
+    text_hit       = g_ctx.widget_client_rect({ pos.x, pos.y, left + width, horizontal_scrollbar ? bottom : pos.y + extent.y });
+    scroll_offset  = &g_ctx.scroll_offset(g_ctx.get_id(value_name, area_kind, StringID{ "scroll" }));
+  }
+  auto const inner = Rect{ left, top, left + width, bottom };
+
+  if (handle && !text_hit.empty()) window->add_text_cursor_area(text_hit);
 
   // get focuse information
   // focused is keyboard focuse
-  auto focused   = handle && input.text_focus_window == handle && input.text_focus_id == id;
-  auto click_pos = float2{ input.text_click_pos };
-  auto clicked   = handle && input.text_click_window == handle && GetFocus() == handle &&
+  auto       focused       = handle && input.text_focus_window == handle && input.text_focus_id == id;
+  auto       click_pos     = float2{ input.text_click_pos };
+  auto const clicked_field = handle && input.text_click_window == handle && GetFocus() == handle &&
     !hit.empty() && hit.contains(click_pos) && !window->is_moving_or_resizing();
+  auto const clicked = clicked_field && text_hit.contains(click_pos);
 
-  auto const clicked_focus_area = focused && !clicked && input.text_click_window == handle &&
+  auto const clicked_focus_area = focused && !clicked_field && input.text_click_window == handle &&
     std::ranges::any_of(options.focus_retaining_areas, [&](Rect area)
     {
       auto const region = g_ctx.widget_client_rect(area);
       return !region.empty() && region.contains(click_pos);
     });
-  if (focused && ((input.text_click_window && !clicked && !clicked_focus_area) || GetFocus() != handle))
+  if (focused && ((input.text_click_window && !clicked_field && !clicked_focus_area) || GetFocus() != handle))
   {
     input.blur_text_input();
     focused = false;
@@ -111,11 +137,6 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
     focused                 = true;
   }
 
-  auto padding         = float2{ std::clamp(options.padding.x, 0.f, extent.x / 4.f), std::clamp(options.padding.y, 0.f, extent.y / 4.f) };
-  auto top             = pos.y + padding.y;
-  auto left            = pos.x + padding.x;
-  auto width           = extent.x - 2 * padding.x;
-  auto inner           = Rect{ left, top, left + width, pos.y + extent.y - padding.y };
   auto scroll          = float2{};
   auto caret_x         = 0.f;
   auto line_height     = size;
@@ -152,11 +173,12 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
       follow_caret = true;
       auto const& offsets = state.grapheme_offsets(value);
       auto        point   = g_ctx.client_to_widget(clicked ? click_pos : g_ctx.cursor_pos_on_window());
-      auto        x       = point.x - left + state.scroll.x;
+      auto const  origin  = float2{ left, top } - (scroll_offset ? *scroll_offset : state.scroll);
+      auto const  x       = point.x - origin.x;
       if (multiline)
       {
         area = make_area_layout(value, size, format, styles);
-        auto row = area->row_at(point.y - top + state.scroll.y);
+        auto row = area->row_at(point.y - origin.y);
         state.current.caret = nearest_stop(area->rows[row], x).byte;
         state.caret_row     = row;
         state.preferred_x.reset();
@@ -316,10 +338,10 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
   {
     // adjust scroll
     if (!area) area = make_area_layout(*display, size, format, styles);
-    if (focused || same_value)
+    if (focused || same_value || scroll_offset)
     {
       auto visible_height = inner.bottom - inner.top;
-      auto max_x          = std::max(0.f, area->extent.x - width + 1.f);
+      auto content_width  = area->extent.x + 1.f;
       auto max_y          = std::max(0.f, area->extent.y - visible_height);
       auto caret_bounds   = float2{};
       auto caret_reserve  = float2{};
@@ -350,10 +372,12 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
         }
         caret_bounds  = horizontal_caret_bounds();
         caret_reserve = horizontal_reserve(stops, caret_stop, &AreaStop::x, caret_bounds);
-        max_x         = std::max(max_x, caret_bounds.y + caret_reserve.y - width);
+        content_width = std::max(content_width, caret_bounds.y + caret_reserve.y);
       }
-      scroll.x = std::clamp(state.scroll.x, 0.f, max_x);
-      scroll.y = std::clamp(state.scroll.y, 0.f, max_y);
+      auto const max_x = std::max(0.f, content_width - width);
+      scroll   = scroll_offset ? *scroll_offset : state.scroll;
+      scroll.x = std::clamp(scroll.x, 0.f, max_x);
+      scroll.y = std::clamp(scroll.y, 0.f, max_y);
       if (focused && (follow_caret || changed))
       {
         auto const& row         = *area_caret_row;
@@ -367,13 +391,23 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
       }
       if (hovered)
       {
-        auto wheel = input.mouse_wheel_delta() * size * std::max(0.f, options.wheel_scroll_speed);
+        auto const step       = size * std::max(0.f, options.wheel_scroll_speed);
+        auto       horizontal = wrap ? 0.f : input.horizontal_mouse_wheel_delta();
         if (GetKeyState(VK_SHIFT) < 0)
-          scroll.x = std::clamp(scroll.x - wheel, 0.f, max_x);
+          horizontal -= input.mouse_wheel_delta();
         else
-          scroll.y = std::clamp(scroll.y - wheel, 0.f, max_y);
+          scroll.y = std::clamp(scroll.y - input.mouse_wheel_delta() * step, 0.f, max_y);
+        scroll.x = std::clamp(scroll.x + horizontal * step, 0.f, max_x);
       }
-      if (!composition) state.scroll = scroll;
+      if (scroll_offset)
+      {
+        IDScope scope{ value_name };
+        scrollbar("text_area_vertical_scrollbar", { inner.right, top }, visible_height, visible_height, area->extent.y, scroll.y, ScrollbarAxis::vertical, *scrollbar_cfg, hovered);
+        if (horizontal_scrollbar)
+          scrollbar("text_area_horizontal_scrollbar", { left, inner.bottom }, width, width, content_width, scroll.x, ScrollbarAxis::horizontal, *scrollbar_cfg, hovered);
+        if (!composition) *scroll_offset = scroll;
+      }
+      if (!composition && (focused || same_value)) state.scroll = scroll;
     }
   }
   else
@@ -388,7 +422,7 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
     for (auto i = size_t{}; i < area->paragraphs.size(); ++i)
     {
       auto const& paragraph    = area->paragraphs[i];
-      auto        paragraph_id = hash(id, i);
+      auto        paragraph_id = g_ctx.get_id(value_name, area_kind, i);
       if (!paragraph.handle)
       {
         g_ctx.frame_data()->clear_text_fallback(paragraph_id);

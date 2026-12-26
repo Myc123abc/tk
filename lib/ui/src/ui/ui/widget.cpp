@@ -12,6 +12,7 @@ import :animation;
 import :common;
 import :geometry;
 import :input;
+import :scrollbar;
 import :ui.util;
 import :text;
 import :text_layout;
@@ -107,108 +108,73 @@ auto button(StringID name, float x, float y, float width, float height, bool blo
   return button(ui::g_ctx.generic_id(name), x, y, width, height, blocks_window_move);
 }
 
-static auto draw_button(
-  size_t   id,
-  float    x,
-  float    y,
-  float    width,
-  float    height,
-  Color    color,
-  Color    hover_color,
-  Color    click_color) noexcept -> ButtonState
+static auto draw_button(size_t id, float x, float y, float width, float height, ButtonConfig const& cfg) noexcept -> ButtonState
 {
   auto state = button(id, x, y, width, height);
 
-  auto value = ui::g_ctx.ping_pong(state.hovered, id, 0, 20'000);
-  if (click_color.a && state.move_out) ui::g_ctx.reset_tween(id);
-  color = lerp(color, hover_color, value);
+  auto value = ui::g_ctx.ping_pong(state.hovered, id, cfg.hover_in_duration, cfg.hover_out_duration);
+  if (cfg.click_color.a && state.move_out) ui::g_ctx.reset_tween(id);
+  auto color = lerp(cfg.color, cfg.hover_color, value);
 
-  if (click_color.a && state.hovered)
+  if (cfg.click_color.a && state.hovered)
   {
     auto state = g_input_sys[Key::Mouse_Left_Button];
     if (state.contains(KeyState::down) || state == KeyState::press)
-      color = click_color;
+      color = cfg.click_color;
   }
   ui::rectangle({ x, y }, { x + width, y + height }, color);
   return state;
 }
 
-auto button(StringID name, float x, float y, float width, float height,
-            Color color, Color hover_color, Color click_color) noexcept -> ButtonState
+auto button(StringID name, float x, float y, float width, float height, ButtonConfig const& cfg) noexcept -> ButtonState
 {
-  return draw_button(g_ctx.generic_id(name), x, y, width, height, color, hover_color, click_color);
+  return draw_button(g_ctx.generic_id(name), x, y, width, height, cfg);
 }
 
-static auto draw_text_button(
-  size_t        id,
-  StringLiteral label,
-  float2        pos,
-  float2        extent,
-  float         text_size,
-  Color         text_color,
-  Color         color,
-  Color         hover_color,
-  Color         click_color) noexcept -> ButtonState
+static auto draw_text_button(size_t id, StringLiteral label, float2 pos, float2 extent, float text_size, Color text_color, ButtonConfig const& cfg) noexcept -> ButtonState
 {
-  auto const state       = draw_button(id, pos.x, pos.y, extent.x, extent.y, color, hover_color, click_color);
+  auto const state       = draw_button(id, pos.x, pos.y, extent.x, extent.y, cfg);
   auto const text_extent = text(label, text_size).extent;
   text(label, pos + (extent - text_extent) * .5f, text_size, text_color);
   return state;
 }
 
-auto button_text(StringID name, StringLiteral label, float2 pos, float2 extent,
-                 float text_size, Color text_color, Color color, Color hover_color, Color click_color) noexcept -> ButtonState
+auto button_text(StringID name, StringLiteral label, float2 pos, float2 extent, float text_size, Color text_color, ButtonConfig const& cfg) noexcept -> ButtonState
 {
-  return draw_text_button(g_ctx.generic_id(name), label, pos, extent, text_size,
-                          text_color, color, hover_color, click_color);
+  return draw_text_button(g_ctx.generic_id(name), label, pos, extent, text_size, text_color, cfg);
 }
 
-auto button_text(StringLiteral label, float2 pos, float2 extent, float text_size,
-                 Color text_color, Color color, Color hover_color, Color click_color) noexcept -> ButtonState
+auto button_text(StringLiteral label, float2 pos, float2 extent, float text_size, Color text_color, ButtonConfig const& cfg) noexcept -> ButtonState
 {
-  return draw_text_button(g_ctx.generic_id("tk::ui::button_text", label), label, pos, extent,
-                          text_size, text_color, color, hover_color, click_color);
+  return draw_text_button(g_ctx.generic_id("tk::ui::button_text", label), label, pos, extent, text_size, text_color, cfg);
 }
 
-auto button(
-  StringID                                 name,
-  float                                    x,
-  float                                    y,
-  float                                    width,
-  float                                    height,
-  Color                                    button_color,
-  Color                                    button_hover_color,
-  Color                                    mouse_down_color,
-  std::function<void(float, float, Color)> icon_update_func,
-  float                                    icon_width,
-  float                                    icon_height,
-  Color                                    icon_color,
-  Color                                    icon_hover_color) noexcept -> ButtonState
+auto button(StringID name, float x, float y, float width, float height, ButtonConfig const& cfg, ButtonIconConfig const& icon_cfg) noexcept -> ButtonState
 {
   auto id    = ui::g_ctx.generic_id(name);
   auto state = button(id, x, y, width, height);
 
-  auto value = ui::g_ctx.ping_pong(state.hovered, id, 200'000);
-  if (mouse_down_color.a && state.move_out) ui::g_ctx.reset_tween(id);
-  button_color = lerp(button_color, button_hover_color, value);
+  auto value = ui::g_ctx.ping_pong(state.hovered, id, cfg.hover_in_duration, cfg.hover_out_duration);
+  if (cfg.click_color.a && state.move_out) ui::g_ctx.reset_tween(id);
+  auto button_color = lerp(cfg.color, cfg.hover_color, value);
 
   // when mouse down, color also change
-  if (mouse_down_color.a && state.hovered)
+  if (cfg.click_color.a && state.hovered)
   {
     auto state = g_input_sys[Key::Mouse_Left_Button];
     if (state.contains(KeyState::down) || state == KeyState::press)
-      button_color = mouse_down_color;
+      button_color = cfg.click_color;
   }
 
   // draw button
   ui::rectangle({ x, y }, { x + width, y + height }, button_color);
 
   // draw icon
-  if (icon_update_func)
+  if (icon_cfg.update_func)
   {
-    icon_color = lerp(icon_color, icon_hover_color, value);
-    auto x_offset = (width  - icon_width)  / 2;
-    auto y_offset = (height - icon_height) / 2;
+    auto const icon_color = lerp(icon_cfg.color, icon_cfg.hover_color, value);
+    auto       x_offset   = (width  - icon_cfg.width)  / 2;
+    auto       y_offset   = (height - icon_cfg.height) / 2;
 
     auto scale  = ui::g_ctx.window()->scale();
     auto icon_x = std::round((x + x_offset) * scale) / scale;
@@ -216,7 +182,7 @@ auto button(
 
     ui::g_ctx.render_on(icon_x, icon_y, [&]
     {
-      icon_update_func(icon_width, icon_height, icon_color);
+      icon_cfg.update_func(icon_cfg.width, icon_cfg.height, icon_color);
     });
   }
 
@@ -385,9 +351,77 @@ auto slider(StringID name, float x, float y, float width, float height, float be
   return knob_state.dragged || bar_state.dragged;
 }
 
+auto scrollbar(StringID name, float2 pos, float track_length, float viewport_size, float content_size,
+  float& offset, ScrollbarAxis axis, ScrollbarConfig const& cfg, bool area_hovered) noexcept -> bool
+{
+  auto const previous   = offset;
+  auto const max_offset = std::max(0.f, content_size - viewport_size);
+  offset = std::clamp(offset, 0.f, max_offset);
+  if (max_offset == 0.f || viewport_size <= 0.f || track_length <= 0.f || cfg.thickness <= 0.f)
+    return offset != previous;
+
+  auto const vertical     = axis == ScrollbarAxis::vertical;
+  auto const extent       = vertical ? float2{ cfg.thickness, track_length } : float2{ track_length, cfg.thickness };
+  auto const min_thumb    = std::clamp(cfg.min_thumb_length, 0.f, std::max(0.f, track_length - 1.f));
+  auto const thumb_length = std::max(min_thumb, track_length * (viewport_size / content_size));
+  auto const travel       = track_length - thumb_length;
+  auto const id           = g_ctx.generic_id(name);
+  auto const hit          = g_ctx.register_widget({ pos, pos + extent });
+  auto const hovered      = g_ctx.is_hover_on(id, hit) && g_wnd_mgr.is_normal_cursor();
+  auto const along_track  = [&](float2 client_pos)
+  {
+    auto const point = g_ctx.client_to_widget(client_pos) - pos;
+    return vertical ? point.y : point.x;
+  };
+  auto const pointer     = along_track(g_ctx.cursor_pos_on_window());
+  auto       thumb_start = (offset / max_offset) * travel;
+  auto const window      = g_ctx.window();
+  auto const click       = float2{ g_input_sys.text_click_pos };
+  if (travel > 0.f && window->handle() && g_input_sys.text_click_window == window->handle() &&
+      window->is_active() && !window->is_moving_or_resizing() && hit.contains(click) &&
+      g_ctx.add_mouse_left_button_state(id, hit.left_top(), hit.right_bottom()))
+  {
+    auto const relative = along_track(click) - thumb_start;
+    g_ctx.scrollbar_grab_offset() = relative >= 0.f && relative <= thumb_length ? relative : thumb_length / 2.f;
+  }
+
+  auto const captured = g_ctx.is_last_mouse_down_id(id) && g_ctx.scrollbar_grab_offset().has_value();
+  auto const mouse    = get_key(Key::Mouse_Left_Button);
+  auto const dragging = captured && mouse.has_down();
+  if (travel > 0.f && captured && (dragging || mouse.state == KeyState::up))
+  {
+    thumb_start = std::clamp(pointer - *g_ctx.scrollbar_grab_offset(), 0.f, travel);
+    offset      = (thumb_start / travel) * max_offset;
+  }
+
+  auto const visibility  = static_cast<float>(g_ctx.ping_pong(area_hovered || hovered || dragging, id, cfg.reveal_duration, cfg.hide_duration));
+  auto const tint_id     = g_ctx.get_id(name, StringID{ "scrollbar_tint" });
+  auto const tint        = static_cast<float>(g_ctx.ping_pong(hovered || dragging, tint_id, cfg.darken_duration, cfg.lighten_duration));
+  auto       track_color = cfg.track_color;
+  track_color.a *= visibility;
+  auto thumb_color = cfg.thumb_active_color;
+  if (!dragging)
+  {
+    thumb_color    = lerp(cfg.thumb_color, cfg.thumb_hover_color, tint);
+    thumb_color.a *= std::lerp(std::clamp(cfg.idle_thumb_opacity, 0.f, 1.f), 1.f, visibility);
+  }
+  auto const thumb_pos  = pos + (vertical ? float2{ 0, thumb_start } : float2{ thumb_start, 0 });
+  auto const thumb_size = vertical ? float2{ cfg.thickness, thumb_length } : float2{ thumb_length, cfg.thickness };
+  if (track_color.a) rectangle(pos, pos + extent, track_color);
+  if (thumb_color.a) rectangle(thumb_pos, thumb_pos + thumb_size, thumb_color, 0.f, cfg.thickness / 2.f);
+  return offset != previous;
+}
+
 auto select_list(StringID name, float2 pos, std::span<StringLiteral const> items, int& selected, SelectListConfig const& cfg) noexcept -> SelectListState
 {
-  if (items.empty()) return {};
+  if (items.empty() && !(cfg.max_height > 0.f)) return {};
+  g_ctx.check_draw();
+  auto offset = cfg.max_height > 0.f ? &g_ctx.scroll_offset(g_ctx.get_id(name, StringID{ "select_list_scroll" })).y : nullptr;
+  if (items.empty())
+  {
+    if (offset) *offset = 0.f;
+    return {};
+  }
   assert(cfg.text_size > 0);
 
   auto const left   = cfg.padding.x;
@@ -402,21 +436,49 @@ auto select_list(StringID name, float2 pos, std::span<StringLiteral const> items
     .set_padding_y(top + bottom)
     .alignment(cfg.align, TextLayout::Direction::vertical, {}, cfg.width);
 
-  auto const count  = static_cast<int>(items.size());
-  auto const width  = left + layout.width() + right;
-  auto const height = layout.unit_height();
-  auto draw_bg = cfg.item_color.a || cfg.hover_color.a || cfg.click_color.a || cfg.selected_color.a;
-  auto state   = SelectListState{ .extent = { width, layout.height() } };
+  auto const count           = static_cast<int>(items.size());
+  auto const width           = left + layout.width() + right;
+  auto const height          = layout.unit_height();
+  auto const viewport_height = offset ? std::min(cfg.max_height, layout.height()) : layout.height();
+  auto const max_offset      = layout.height() - viewport_height;
+  auto const scrollbar_width = max_offset > 0.f ? std::max(0.f, cfg.scrollbar.thickness) : 0.f;
+  auto       draw_bg         = cfg.item_color.a || cfg.hover_color.a || cfg.click_color.a || cfg.selected_color.a;
+  auto       state           = SelectListState{ .extent = { width + scrollbar_width, viewport_height } };
 
   IDScope scope{ name };
-  auto y = pos.y;
-  for (auto i = 0; i < count; ++i, y += height)
+  if (offset)
   {
+    auto const hit     = g_ctx.widget_client_rect({ pos, pos + state.extent });
+    auto const hovered = g_ctx.can_hover_current_window() && hit.contains(g_ctx.cursor_pos_on_window());
+    if (max_offset > 0.f && hovered)
+      *offset -= get_mouse_wheel_delta() * height * 3.f;
+    *offset = std::clamp(*offset, 0.f, max_offset);
+    if (scrollbar_width > 0.f)
+    {
+      auto const scrollbar_pos = float2{ pos.x + width, pos.y };
+      if (cfg.item_color.a)
+        rectangle(scrollbar_pos, pos + state.extent, cfg.item_color);
+      scrollbar("scrollbar", scrollbar_pos, viewport_height, viewport_height, layout.height(),
+        *offset, ScrollbarAxis::vertical, cfg.scrollbar, hovered);
+    }
+  }
+  if (width <= 0.f || height <= 0.f) return state;
+
+  auto const scroll      = offset ? *offset : 0.f;
+  auto const first       = max_offset > 0.f ? std::clamp(static_cast<int>(scroll / height), 0, count) : 0;
+  auto const last        = max_offset > 0.f ? std::clamp(static_cast<int>(std::ceil((scroll + viewport_height) / height)), first, count) : count;
+  auto const view_bottom = pos.y + viewport_height;
+  auto       y           = pos.y + first * height - scroll;
+  for (auto i = first; i < last; ++i, y += height)
+  {
+    auto const row_top    = std::max(y, pos.y);
+    auto const row_bottom = std::min(y + height, view_bottom);
+    if (row_bottom <= row_top) continue;
     IDScope item{ i };
     auto color = i == selected && cfg.selected_color.a ? cfg.selected_color : cfg.item_color;
     auto btn   = draw_bg
-      ? button("item", pos.x, y, width, height, color, cfg.hover_color.a ? cfg.hover_color : color, cfg.click_color)
-      : button("item", pos.x, y, width, height);
+      ? button("item", pos.x, row_top, width, row_bottom - row_top, ButtonConfig{ .color = color, .hover_color = cfg.hover_color.a ? cfg.hover_color : color, .click_color = cfg.click_color })
+      : button("item", pos.x, row_top, width, row_bottom - row_top);
     if (btn.hovered) state.hovered = i;
     if (btn)
     {
@@ -425,8 +487,9 @@ auto select_list(StringID name, float2 pos, std::span<StringLiteral const> items
     }
   }
 
-  if (layout.width() < layout.unit_width())
-    g_ctx.render(layout, util::to_render_rect({ pos.x + left, pos.y }, layout.extent()));
+  layout.set_pos(layout.pos() - float2{ 0, scroll });
+  if (max_offset > 0.f || layout.width() < layout.unit_width())
+    g_ctx.render(layout, util::to_render_rect({ pos.x + left, pos.y }, { layout.width(), viewport_height }), first, last - first);
   else
     layout.render();
   if (cfg.border_color.a)
