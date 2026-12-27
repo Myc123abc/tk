@@ -93,6 +93,8 @@ void FontSelectWindow::draw() noexcept
     .click_inner_color = 0x1d4ed8ff,
     .text_size         = 16,
     .text_color        = 0x000000ff,
+    .hover_text_color  = 0x2563ebff,
+    .click_text_color  = 0x1d4ed8ff,
   };
   controls_y += ui::check_box("emoji_vertical", "Vertical", { controls_x, controls_y }, vertical, check_box_cfg).y;
 

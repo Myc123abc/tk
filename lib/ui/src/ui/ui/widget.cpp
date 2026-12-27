@@ -189,25 +189,33 @@ auto button(StringID name, float x, float y, float width, float height, ButtonCo
   return state;
 }
 
-static auto update_check_box(size_t id, float2 pos, float extent, bool& is_checked, CheckBoxConfig const& cfg) noexcept -> bool
+static auto update_check_box(size_t id, float2 pos, float extent, float hit_width, bool& is_checked, CheckBoxConfig const& cfg) noexcept -> ButtonState
 {
-  auto state = button(id, pos.x, pos.y, extent, extent);
+  auto state = button(id, pos.x, pos.y, hit_width, extent);
   if (state) is_checked = !is_checked;
   draw_check_box(pos, extent, cfg.color, is_checked, state, cfg);
-  return is_checked;
+  return state;
 }
 
 auto check_box(StringID name, float2 pos, float extent, bool& is_checked, CheckBoxConfig const& cfg) noexcept -> bool
 {
-  return update_check_box(g_ctx.generic_id(name), pos, extent, is_checked, cfg);
+  update_check_box(g_ctx.generic_id(name), pos, extent, extent, is_checked, cfg);
+  return is_checked;
 }
 
 static auto draw_labeled_check_box(size_t id, StringLiteral label, float2 pos, bool& is_checked, CheckBoxConfig const& cfg) noexcept -> float2
 {
-  auto text_extent = ui::text(label, cfg.text_size).extent;
-  update_check_box(id, pos, text_extent.y, is_checked, cfg);
-  ui::text(label, pos + float2{ text_extent.y + cfg.text_spacing, 0 }, cfg.text_size, cfg.text_color);
-  return { text_extent.y + cfg.text_spacing + text_extent.x, text_extent.y };
+  auto const text_extent = ui::text(label, cfg.text_size).extent;
+  auto const text_offset = text_extent.y + cfg.text_spacing;
+  auto const width       = text_offset + text_extent.x;
+  auto const hit_width   = cfg.is_text_clickable && text_extent.x > 0 ? std::max(text_extent.y, width) : text_extent.y;
+  auto const state       = update_check_box(id, pos, text_extent.y, hit_width, is_checked, cfg);
+
+  auto text_color = state.hovered ? cfg.hover_text_color.value_or(cfg.text_color) : cfg.text_color;
+  if (state.hovered && state.down)
+    text_color = cfg.click_text_color.value_or(text_color);
+  ui::text(label, pos + float2{ text_offset, 0 }, cfg.text_size, text_color);
+  return { width, text_extent.y };
 }
 
 auto check_box(StringID name, StringLiteral label, float2 pos, bool& is_checked, CheckBoxConfig const& cfg) noexcept -> float2

@@ -35,11 +35,13 @@ struct PenConfig
   {
     CheckBoxConfig style
     {
-      .thickness  = 2,
-      .inset      = 2,
-      .color      = 0x25705aff,
-      .text_size  = 16,
-      .text_color = 0x182824ff,
+      .thickness        = 2,
+      .inset            = 2,
+      .color            = 0x25705aff,
+      .text_size        = 16,
+      .text_color       = 0x182824ff,
+      .hover_text_color = 0x25705aff,
+      .click_text_color = 0x124c3bff,
     };
     float2 gap{ 16, 16 };
   } check_box;

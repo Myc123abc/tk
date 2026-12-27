@@ -75,6 +75,9 @@ struct CheckBoxConfig
   float                text_size{};
   Color                text_color;
   float                text_spacing{ 4 };
+  std::optional<Color> hover_text_color;
+  std::optional<Color> click_text_color;
+  bool                 is_text_clickable{ true };
 };
 
 /**
@@ -84,7 +87,7 @@ struct CheckBoxConfig
 auto check_box(StringID name, float2 pos, float extent, bool& is_checked, CheckBoxConfig const& cfg = {}) noexcept -> bool;
 
 /**
- * Draw a checkbox with text on its right.
+ * Draw a checkbox with text on its right. The label toggles the checkbox by default.
  * @param name name cannot be duplicate in the window
  * @param pos left top of the entire control
  * @return extent of the checkbox and label
