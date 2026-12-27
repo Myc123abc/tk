@@ -6,6 +6,8 @@ module;
 #include <algorithm>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 module tk.ui.input_system;
 
@@ -30,6 +32,26 @@ auto read_ime_string(HIMC ime, DWORD kind) -> std::optional<std::wstring>
   auto text = std::wstring(bytes / sizeof(wchar_t), L'\0');
   if (bytes && ImmGetCompositionStringW(ime, kind, text.data(), bytes) != bytes) return {};
   return text;
+}
+
+auto ime_target_end(HIMC ime, size_t cursor, size_t length) -> size_t
+{
+  if (cursor >= length) return cursor;
+
+  auto attributes = std::vector<BYTE>(length);
+  if (ImmGetCompositionStringW(ime, GCS_COMPATTR, attributes.data(), static_cast<DWORD>(length)) != static_cast<LONG>(length))
+    return cursor;
+
+  auto const is_target = [](BYTE attribute)
+  {
+    attribute &= 0x0f;
+    return attribute == ATTR_TARGET_CONVERTED || attribute == ATTR_TARGET_NOTCONVERTED;
+  };
+  // Some IMEs report the start of the selected clause as their cursor.
+  // Draw the insertion caret after that clause while the user chooses a candidate.
+  if (cursor > 0 && is_target(attributes[cursor - 1])) return cursor;
+  while (cursor < length && is_target(attributes[cursor])) ++cursor;
+  return cursor;
 }
 
 }
@@ -126,7 +148,7 @@ void InputSystem::set_text_click_info(HWND window, int2 pos) noexcept
 
 void InputSystem::update_ime_position(int2 composition, int2 candidate) noexcept
 {
-  auto const position = ImePosition{ composition, candidate };
+  auto const position = IMEPosition{ composition, candidate };
   if (_ime_position && *_ime_position == position) return;
 
   _ime_position = position;
@@ -147,6 +169,7 @@ void InputSystem::start_ime_composition(HWND window) noexcept
   ime_composing = true;
   ime_preedit.clear();
   ime_caret     = 1;
+  ime_candidate_caret.reset();
   // Refresh a new IME when composition starts so the mode indicator can appear on switch.
   if (_positioned_ime_layout != GetKeyboardLayout(0)) apply_ime_position();
 }
@@ -157,6 +180,7 @@ void InputSystem::end_ime_composition(HWND window) noexcept
   ime_composing = false;
   ime_preedit.clear();
   ime_caret     = 0;
+  ime_candidate_caret.reset();
 }
 
 auto InputSystem::update_ime_composition(HWND window, LPARAM flags) noexcept -> bool
@@ -179,6 +203,7 @@ auto InputSystem::update_ime_composition(HWND window, LPARAM flags) noexcept -> 
   {
     ime_preedit.clear();
     ime_caret = 0;
+    ime_candidate_caret.reset();
     if (auto result = read_ime_string(ime, GCS_RESULTSTR))
     {
       if (!result->empty())
@@ -195,12 +220,27 @@ auto InputSystem::update_ime_composition(HWND window, LPARAM flags) noexcept -> 
     if (auto text = read_ime_string(ime, GCS_COMPSTR))
     {
       ime_composing = true;
-      auto cursor = ImmGetCompositionStringW(ime, GCS_CURSORPOS, nullptr, 0);
-      auto units  = cursor < 0 ? text->size() : std::min<size_t>(cursor, text->size());
-      if (units < text->size() && (*text)[units] >= 0xdc00 && (*text)[units] <= 0xdfff && units)
-        --units;
-      ime_preedit = to_string(*text, conversion_flags);
-      ime_caret   = static_cast<uint>(to_string(std::wstring_view{ *text }.substr(0, units), conversion_flags).size());
+      auto       preedit      = to_string(*text, conversion_flags);
+      auto const text_changed = preedit != ime_preedit;
+      // Preserve the caret when the IME repeats the same text without reporting a caret update.
+      if (text_changed || (flags & GCS_CURSORPOS))
+      {
+        auto const cursor = ImmGetCompositionStringW(ime, GCS_CURSORPOS, nullptr, 0);
+        if (cursor >= 0 || text_changed)
+        {
+          auto units = cursor < 0 ? text->size() : std::min<size_t>(cursor, text->size());
+          if (units && units < text->size() && (*text)[units] >= 0xdc00 && (*text)[units] <= 0xdfff)
+            --units;
+          auto const end = ime_target_end(ime, units, text->size());
+          auto byte_offset = [&](size_t count)
+          {
+            return static_cast<uint>(to_string(std::wstring_view{ *text }.substr(0, count), conversion_flags).size());
+          };
+          ime_caret           = byte_offset(end);
+          ime_candidate_caret = end == units ? std::nullopt : std::optional{ byte_offset(units) };
+        }
+      }
+      ime_preedit = std::move(preedit);
     }
   ImmReleaseContext(window, ime);
   return handled;
@@ -256,6 +296,8 @@ void InputSystem::key_down(Key key, bool repeat) noexcept
 {
   using enum KeyState;
 
+  if (key == Key::Mouse_Left_Button) _left_mouse_release.reset();
+
   auto i    = index(key);
   auto& ctx = _keys[i];
 
@@ -284,8 +326,15 @@ void InputSystem::key_up(Key key) noexcept
   }
 }
 
+void InputSystem::release_left_mouse_button(HWND window, int2 pos) noexcept
+{
+  _left_mouse_release = MouseRelease{ window, pos };
+  key_up(Key::Mouse_Left_Button);
+}
+
 void InputSystem::release_all() noexcept
 {
+  _left_mouse_release.reset();
   for (auto i = 0; i < Key_Count; ++i)
   {
     if (!_active_keys[i]) continue;

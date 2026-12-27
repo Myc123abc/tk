@@ -381,7 +381,6 @@ auto scrollbar(StringID name, float2 pos, float track_length, float viewport_siz
     auto const point = g_ctx.client_to_widget(client_pos) - pos;
     return vertical ? point.y : point.x;
   };
-  auto const pointer     = along_track(g_ctx.cursor_pos_on_window());
   auto       thumb_start = (offset / max_offset) * travel;
   auto const window      = g_ctx.window();
   auto const click       = float2{ g_input_sys.text_click_pos };
@@ -393,11 +392,14 @@ auto scrollbar(StringID name, float2 pos, float track_length, float viewport_siz
     g_ctx.scrollbar_grab_offset() = relative >= 0.f && relative <= thumb_length ? relative : thumb_length / 2.f;
   }
 
-  auto const captured = g_ctx.is_last_mouse_down_id(id) && g_ctx.scrollbar_grab_offset().has_value();
-  auto const mouse    = get_key(Key::Mouse_Left_Button);
-  auto const dragging = captured && mouse.has_down();
-  if (travel > 0.f && captured && (dragging || mouse.state == KeyState::up))
+  auto const  captured      = g_ctx.is_last_mouse_down_id(id) && g_ctx.scrollbar_grab_offset().has_value();
+  auto const  mouse         = get_key(Key::Mouse_Left_Button);
+  auto const  dragging      = captured && mouse.has_down();
+  auto const& release       = g_input_sys.left_mouse_release();
+  auto const  released_here = release && release->window == window->handle();
+  if (travel > 0.f && captured && (dragging || (mouse.state == KeyState::up && released_here)))
   {
+    auto const pointer = along_track(released_here ? float2{ release->pos } : g_ctx.cursor_pos_on_window());
     thumb_start = std::clamp(pointer - *g_ctx.scrollbar_grab_offset(), 0.f, travel);
     offset      = (thumb_start / travel) * max_offset;
   }
@@ -437,12 +439,8 @@ auto select_list(StringID name, float2 pos, std::span<StringLiteral const> items
   auto const right  = cfg.padding.z;
   auto const bottom = cfg.padding.w;
 
-  auto layout = TextLayout{ items, cfg.family, cfg.style };
-  layout.adjust_size(cfg.text_size)
-    .set_color(cfg.text_color)
-    .set_pos(pos.x + left, pos.y + (top - bottom) / 2)
-    .set_padding_y(top + bottom)
-    .alignment(cfg.align, TextLayout::Direction::vertical, {}, cfg.width);
+  auto& layout = g_ctx.select_list_layout(g_ctx.get_id(name, StringID{ "select_list_layout" })).get(items, cfg);
+  layout.set_color(cfg.text_color).set_pos(pos.x + left, pos.y + (top - bottom) / 2);
 
   auto const count           = static_cast<int>(items.size());
   auto const width           = left + layout.width() + right;

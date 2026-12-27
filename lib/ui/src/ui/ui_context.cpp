@@ -452,6 +452,8 @@ void UIContext::clear_state_unfocused_window() noexcept
 void UIContext::postprocess_render() noexcept
 {
   g_input_sys.finish_text_input_frame();
+  for (auto& window : _wnd_ctxs | std::views::values)
+    std::erase_if(window.select_list_layouts, [this](auto const& entry) { return entry.second.last_frame != _frame_index; });
   auto cursor_pos = get_cursor_pos();
 
   // clear state
@@ -488,7 +490,10 @@ void UIContext::postprocess_render() noexcept
     clear_state();
 
   if (mouse_left_button_state == KeyState::up)
+  {
     _dragging_viewport_id = {};
+    if (_btn_state.scrollbar_grab_offset) _btn_state = {};
+  }
 
   // update button state
   if (_btn_state.id)
@@ -907,6 +912,44 @@ auto UIContext::get_text_bounding_rect(StringLiteral text, float size, TextConfi
   if (auto res = g_text_engine.get_bounding_rect(text, cfg.family, cfg.style, cfg.direction, cfg.tracking / scale, cfg.limit_len / scale, cfg.language))
     return res.value() * (size / FT_Pixel_Size / _wnd->scale());
   return {};
+}
+
+auto SelectListLayout::get(std::span<StringLiteral const> items, SelectListConfig const& cfg) noexcept -> TextLayout&
+{
+  auto const padding_y     = cfg.padding.y + cfg.padding.w;
+  auto const revision      = g_text_engine.parse_revision();
+  auto const items_changed = !std::ranges::equal(items, _label_ids, {}, &StringLiteral::id);
+  if (!items_changed && _family == cfg.family && _style == cfg.style && _alignment == cfg.align &&
+      _text_size == cfg.text_size && _width == cfg.width && _padding_y == padding_y && _parse_revision == revision)
+    return _layout;
+
+  if (items_changed)
+  {
+    _labels.clear();
+    _label_ids.clear();
+    _labels.reserve(items.size());
+    _label_ids.reserve(items.size());
+    for (auto item : items)
+    {
+      _labels.emplace_back(item.view());
+      _label_ids.push_back(item.id());
+    }
+  }
+
+  auto labels = std::vector<StringLiteral>{};
+  labels.reserve(_labels.size());
+  for (auto const& label : _labels) labels.emplace_back(label);
+  _layout = TextLayout{ labels, cfg.family, cfg.style };
+  _layout.adjust_size(cfg.text_size).set_padding_y(padding_y)
+    .alignment(cfg.align, TextLayout::Direction::vertical, {}, cfg.width);
+  _family         = cfg.family;
+  _style          = cfg.style;
+  _alignment      = cfg.align;
+  _text_size      = cfg.text_size;
+  _width          = cfg.width;
+  _padding_y      = padding_y;
+  _parse_revision = revision;
+  return _layout;
 }
 
 void UIContext::render(TextLayout const& layout, std::optional<Rect> clip_rect, size_t first, size_t count) noexcept

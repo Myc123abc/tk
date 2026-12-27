@@ -9,6 +9,7 @@ module;
 #include <functional>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
@@ -30,34 +31,54 @@ export namespace tk::ui {
 
 auto is_caps_locked() noexcept -> bool;
 
+struct SelectListLayout
+{
+  auto get(std::span<StringLiteral const> items, SelectListConfig const& cfg) noexcept -> TextLayout&;
+
+  uint64 last_frame{};
+
+private:
+  std::vector<std::string> _labels;
+  std::vector<uint64>      _label_ids;
+  std::string              _family;
+  TextLayout               _layout;
+  FontStyle                _style{};
+  TextLayout::Alignment    _alignment{};
+  float                    _text_size{};
+  float                    _width{};
+  float                    _padding_y{};
+  uint64                   _parse_revision{};
+};
+
 struct WindowContext
 {
   WindowContext() = default;
   WindowContext(HWND handle) noexcept : handle(handle) {}
 
-  StringID                           name{};
-  HWND                               handle{};
-  WindowContext*                     owner{};
-  bool                               modal{};
-  std::size_t                        modal_children{};
-  bool                               is_called{};
-  bool                               can_be_closed{};
-  bool                               handles_close_requests{};
-  bool                               close_requested{};
-  bool                               is_closed{};
-  float2                             render_pos{};
-  bool                               need_clear{};
-  bool                               set_fullscreen{};
-  bool                               first_time_call{ true };
-  bool                               auto_size{};
-  bool                               auto_size_waiting_for_content{};
-  std::optional<float2>              init_extent;
-  std::optional<float2>              init_pos;
-  std::optional<TimePoint>           animation_timestamp;
-  Rect                               monitor_work_rect;
-  Rect                               content_bounds;
-  FrameData                          frame_data;
-  std::unordered_map<size_t, float2> scroll_offsets;
+  StringID                                     name{};
+  HWND                                         handle{};
+  WindowContext*                               owner{};
+  bool                                         modal{};
+  std::size_t                                  modal_children{};
+  bool                                         is_called{};
+  bool                                         can_be_closed{};
+  bool                                         handles_close_requests{};
+  bool                                         close_requested{};
+  bool                                         is_closed{};
+  float2                                       render_pos{};
+  bool                                         need_clear{};
+  bool                                         set_fullscreen{};
+  bool                                         first_time_call{ true };
+  bool                                         auto_size{};
+  bool                                         auto_size_waiting_for_content{};
+  std::optional<float2>                        init_extent;
+  std::optional<float2>                        init_pos;
+  std::optional<TimePoint>                     animation_timestamp;
+  Rect                                         monitor_work_rect;
+  Rect                                         content_bounds;
+  FrameData                                    frame_data;
+  std::unordered_map<size_t, float2>           scroll_offsets;
+  std::unordered_map<size_t, SelectListLayout> select_list_layouts;
 };
 
 class UIContext : public Singleton<UIContext>
@@ -117,6 +138,12 @@ public:
   void push_id(StringID name) noexcept;
   void pop_id() noexcept;
   auto scroll_offset(size_t id) noexcept -> float2& { return _wnd_ctx->scroll_offsets[id]; }
+  auto select_list_layout(size_t id) noexcept -> SelectListLayout&
+  {
+    auto& entry = _wnd_ctx->select_list_layouts[id];
+    entry.last_frame = _frame_index;
+    return entry;
+  }
 
   auto delta_time() const noexcept { return _delta_time; }
 

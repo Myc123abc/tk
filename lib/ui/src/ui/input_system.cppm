@@ -35,6 +35,14 @@ public:
   void key_down(Key key, bool repeat = false) noexcept;
   void key_up(Key key) noexcept;
 
+  struct MouseRelease
+  {
+    HWND window;
+    int2 pos;
+  };
+  void release_left_mouse_button(HWND window, int2 pos) noexcept;
+  auto const& left_mouse_release() const noexcept { return _left_mouse_release; }
+
   struct TextEvent
   {
     Key         key{};
@@ -63,6 +71,7 @@ public:
   bool                   ime_composing{};
   std::string            ime_preedit;
   uint                   ime_caret{};
+  std::optional<uint>    ime_candidate_caret;
   HWND                   text_click_window{};
   int2                   text_click_pos{};
   size_t                 text_click_event_offset{};
@@ -78,12 +87,12 @@ public:
   auto horizontal_mouse_wheel_delta() const noexcept { return _horizontal_mouse_wheel_delta; }
 
 private:
-  struct ImePosition
+  struct IMEPosition
   {
     int2 composition;
     int2 candidate;
 
-    auto operator==(ImePosition const&) const noexcept -> bool = default;
+    auto operator==(IMEPosition const&) const noexcept -> bool = default;
   };
 
   void apply_ime_position() noexcept;
@@ -106,8 +115,9 @@ private:
   int2                              _mouse_move_delta{};
   float                             _mouse_wheel_delta{};
   float                             _horizontal_mouse_wheel_delta{};
+  std::optional<MouseRelease>       _left_mouse_release;
   wchar_t                           _high_surrogate{};
-  std::optional<ImePosition>        _ime_position;
+  std::optional<IMEPosition>        _ime_position;
   HKL                               _positioned_ime_layout{};
 };
 

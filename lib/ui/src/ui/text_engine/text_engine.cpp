@@ -216,6 +216,7 @@ void TextEngine::remove_missing_glyphs(FontStyleKey key) noexcept
     assert(handle.valid());
     _discard_text_parse_result_handles.emplace_back(handle);
     _cached_text_parse_results.erase(it);
+    ++_parse_revision;
   }
   _cached_texts_with_missing_glyphs[key].clear();
   _font_registry.complete_missing_glyph_reload(key);
@@ -256,7 +257,9 @@ void TextEngine::update() noexcept
         _deferred_vertical_layouts.erase(deferred);
       }
     }
+    auto const old_extent = result.extent;
     result.finalize(_glyph_store.infos());
+    if (result.extent != old_extent) ++_parse_revision;
     it = _generating_results.erase(it);
   }
 

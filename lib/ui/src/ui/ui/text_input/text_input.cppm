@@ -32,14 +32,23 @@ struct EditState
     TextStyleRanges styles;
   };
 
-  Selection             current;
-  size_t                text_revision{};
-  float2                scroll{};
-  std::optional<size_t> caret_row;
-  std::optional<float>  preferred_x;
-  uint64                caret_blink_start{};
-  bool                  caret_was_composing{};
-  bool                  dragging{};
+  struct IMEScrollState
+  {
+    uint64 text_id{};
+    uint   caret{};
+    float2 viewport;
+    float2 scroll;
+  };
+
+  Selection                     current;
+  size_t                        text_revision{};
+  float2                        scroll{};
+  std::optional<IMEScrollState> ime_scroll;
+  std::optional<size_t>         caret_row;
+  std::optional<float>          preferred_x;
+  uint64                        caret_blink_start{};
+  bool                          caret_was_composing{};
+  bool                          dragging{};
 
   auto grapheme_offsets(std::string_view value) noexcept -> std::vector<uint> const&;
 

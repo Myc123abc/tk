@@ -9,6 +9,8 @@ module;
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 module tk.ui;
@@ -21,6 +23,7 @@ import :ui.util;
 import tk.base;
 import tk.error_handling;
 import tk.flag;
+import tk.hash;
 import tk.rect;
 import tk.renderer;
 import tk.string_id;
@@ -34,6 +37,36 @@ namespace tk::ui {
 namespace {
 
 using namespace text_edit;
+
+struct IMEPreview
+{
+  std::string       text;
+  std::vector<uint> offsets;
+  TextStyleRanges   styles;
+  uint2             range;
+  uint64            text_id{};
+};
+
+auto make_ime_preview(std::string const& value, std::string_view preedit, uint first, uint last, TextStyleRanges const& styles) -> IMEPreview
+{
+  auto       preview = IMEPreview{};
+  auto const end     = first + static_cast<uint>(preedit.size());
+  preview.text    = value;
+  preview.text.replace(first, last - first, preedit);
+  preview.text_id = StringLiteral{ preview.text }.id();
+  preview.offsets = get_grapheme_offsets(preview.text);
+  preview.styles  = styles_after_replace(styles, preview.offsets, first, last, end);
+  preview.range   = { *std::prev(std::upper_bound(preview.offsets.begin(), preview.offsets.end(), first)),
+    *std::lower_bound(preview.offsets.begin(), preview.offsets.end(), end) };
+  return preview;
+}
+
+struct IMEAreaPreview
+{
+  uint64     key;
+  IMEPreview preview;
+  AreaLayout layout;
+};
 
 auto ime_client_point(HWND window, float2 pos) noexcept -> int2
 {
@@ -111,6 +144,8 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
   static auto state_window  = HWND{};
   static auto state_id      = size_t{};
   static auto state_text_id = uint64{};
+  static auto ime_area      = std::optional<IMEAreaPreview>{};
+  if (!input.ime_composing) ime_area.reset();
 
   auto literal = StringLiteral{ value };
   auto styles  = style_ranges ? style_ranges->get().ranges() : std::span<TextStyleRange const>{};
@@ -142,10 +177,12 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
   auto line_height     = size;
   auto changed         = styles_changed;
   auto format          = cfg;
-  auto area            = std::optional<AreaLayout>{};
+  auto local_area      = std::optional<AreaLayout>{};
   auto line            = InputLineLayout{};
   auto follow_caret    = clicked || restoring_selection;
   auto reserve_on_move = false;
+
+  AreaLayout const* area = {};
 
   // use same text config for text input
   format.direction       = TextDirection::horizontal;
@@ -177,7 +214,8 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
       auto const  x       = point.x - origin.x;
       if (multiline)
       {
-        area = make_area_layout(value, size, format, styles);
+        local_area = make_area_layout(value, size, format, styles);
+        area       = &*local_area;
         auto row = area->row_at(point.y - origin.y);
         state.current.caret = nearest_stop(area->rows[row], x).byte;
         state.caret_row     = row;
@@ -212,13 +250,17 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
         auto const vertical_move = multiline && (event.key == Key::Up || event.key == Key::Down);
         if (multiline && !event.codepoint && (vertical_move || (!event.control && horizontal_move)))
         {
-          if (!area) area = make_area_layout(value, size, format, state.current.styles.ranges());
+          if (!area)
+          {
+            local_area = make_area_layout(value, size, format, state.current.styles.ranges());
+            area       = &*local_area;
+          }
           move_area_caret(state, value, event, *area);
         }
         else
         {
           edit(state, value, event, handle, multiline, options.tab_spaces);
-          area.reset();
+          area = nullptr;
           state.caret_row.reset();
           state.preferred_x.reset();
         }
@@ -242,32 +284,50 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
   }
 
   // Lay out the pending replacement with the same shaping and styles as a real edit.
-  auto        preview         = std::string{};
-  auto        preview_styles  = TextStyleRanges{};
-  auto        preview_offsets = std::vector<uint>{};
+  auto        local_preview   = IMEPreview{};
+  auto        preview_offsets = std::span<uint const>{};
   auto        composition     = std::optional<uint2>{};
+  auto        preview_id      = uint64{};
   auto const* display         = &value;
   auto        caret_byte      = state.current.caret;
+  auto        candidate_byte  = std::optional<uint>{};
   if (focused && !input.ime_preedit.empty())
   {
     auto const& offsets = state.grapheme_offsets(value);
-    auto first = *std::lower_bound(offsets.begin(), offsets.end(), std::min(state.current.caret, state.current.anchor));
-    auto last  = *std::lower_bound(offsets.begin(), offsets.end(), std::max(state.current.caret, state.current.anchor));
-    auto end   = first + static_cast<uint>(input.ime_preedit.size());
-    preview = value;
-    preview.replace(first, last - first, input.ime_preedit);
-    preview_offsets = get_grapheme_offsets(preview);
-    preview_styles  = styles_after_replace(state.current.styles, preview_offsets, first, last, end);
-    styles          = preview_styles.ranges();
-    display         = &preview;
-    literal         = StringLiteral{ preview };
+    auto        first   = *std::lower_bound(offsets.begin(), offsets.end(), std::min(state.current.caret, state.current.anchor));
+    auto        last    = *std::lower_bound(offsets.begin(), offsets.end(), std::max(state.current.caret, state.current.anchor));
+    auto const* preview = &local_preview;
+    if (multiline)
+    {
+      auto const text_key = get_text_id(literal, format.family, format.style, format.direction, format.tracking, format.limit_len, format.language, state.current.styles.ranges());
+      auto const key      = hash(text_key, first, last, input.ime_preedit, size, g_text_engine.parse_revision());
+      if (!ime_area || ime_area->key != key)
+      {
+        ime_area.reset();
+        auto prepared = make_ime_preview(value, input.ime_preedit, first, last, state.current.styles);
+        auto layout   = make_area_layout(prepared.text, size, format, prepared.styles.ranges());
+        ime_area = IMEAreaPreview{ key, std::move(prepared), std::move(layout) };
+      }
+      preview = &ime_area->preview;
+      area    = &ime_area->layout;
+    }
+    else
+    {
+      local_preview = make_ime_preview(value, input.ime_preedit, first, last, state.current.styles);
+      literal       = StringLiteral{ local_preview.text };
+      line          = {};
+      follow_caret  = true;
+    }
+    preview_offsets = preview->offsets;
+    styles          = preview->styles.ranges();
+    display         = &preview->text;
+    preview_id      = preview->text_id;
     caret_byte      = first + input.ime_caret;
-    composition     = uint2{ *std::prev(std::upper_bound(preview_offsets.begin(), preview_offsets.end(), first)),
-      *std::lower_bound(preview_offsets.begin(), preview_offsets.end(), end) };
-    area.reset();
-    line         = {};
-    follow_caret = true;
+    if (input.ime_candidate_caret) candidate_byte = first + *input.ime_candidate_caret;
+    composition     = preview->range;
   }
+  else if (multiline && (focused || same_value))
+    state.ime_scroll.reset();
 
   auto owns_selection = !composition && state_window == handle && state_id == id &&
     state_text_id == literal.id() && state.current.caret != state.current.anchor;
@@ -307,7 +367,7 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
   };
   if (!multiline && (focused || owns_selection))
   {
-    auto const& offsets = composition ? preview_offsets : state.grapheme_offsets(value);
+    auto const& offsets = composition ? local_preview.offsets : state.grapheme_offsets(value);
     if (line.positions.empty() || changed) line = make_input_line_layout(*display, offsets, size, format, styles);
     line_height = line.height;
     auto content_right = line.positions.back() + 1.f;
@@ -337,7 +397,11 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
   if (multiline)
   {
     // adjust scroll
-    if (!area) area = make_area_layout(*display, size, format, styles);
+    if (!area)
+    {
+      local_area = make_area_layout(*display, size, format, styles);
+      area       = &*local_area;
+    }
     if (focused || same_value || scroll_offset)
     {
       auto visible_height = inner.bottom - inner.top;
@@ -348,7 +412,7 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
       auto caret_row_idx  = size_t{};
       if (focused)
       {
-        auto const& offsets = composition ? preview_offsets : state.grapheme_offsets(value);
+        auto const offsets = composition ? preview_offsets : std::span{ state.grapheme_offsets(value) };
         caret_byte     = *std::lower_bound(offsets.begin(), offsets.end(), caret_byte);
         caret_row_idx  = area->row_for(caret_byte, caret_row);
         area_caret_row = &area->rows[caret_row_idx];
@@ -374,8 +438,16 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
         caret_reserve = horizontal_reserve(stops, caret_stop, &AreaStop::x, caret_bounds);
         content_width = std::max(content_width, caret_bounds.y + caret_reserve.y);
       }
-      auto const max_x = std::max(0.f, content_width - width);
-      scroll   = scroll_offset ? *scroll_offset : state.scroll;
+      auto const max_x    = std::max(0.f, content_width - width);
+      auto const viewport = float2{ width, visible_height };
+      scroll = scroll_offset ? *scroll_offset : state.scroll;
+      if (composition)
+      {
+        auto const& previous = state.ime_scroll;
+        if (previous) scroll = previous->scroll;
+        follow_caret = follow_caret || !previous || previous->text_id != preview_id ||
+          previous->caret != caret_byte || previous->viewport != viewport;
+      }
       scroll.x = std::clamp(scroll.x, 0.f, max_x);
       scroll.y = std::clamp(scroll.y, 0.f, max_y);
       if (focused && (follow_caret || changed))
@@ -389,6 +461,7 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
         scroll.x = follow_caret_scroll(scroll.x, width, caret_bounds, caret_reserve);
         scroll.y = std::min(max_y, follow_caret_scroll(scroll.y, visible_height, { row.top, row_bottom }, row_reserve));
       }
+      auto const before_user_scroll = scroll;
       if (hovered)
       {
         auto const step       = size * std::max(0.f, options.wheel_scroll_speed);
@@ -405,9 +478,15 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
         scrollbar("text_area_vertical_scrollbar", { inner.right, top }, visible_height, visible_height, area->extent.y, scroll.y, ScrollbarAxis::vertical, *scrollbar_cfg, hovered);
         if (horizontal_scrollbar)
           scrollbar("text_area_horizontal_scrollbar", { left, inner.bottom }, width, width, content_width, scroll.x, ScrollbarAxis::horizontal, *scrollbar_cfg, hovered);
-        if (!composition) *scroll_offset = scroll;
       }
-      if (!composition && (focused || same_value)) state.scroll = scroll;
+      if (composition)
+        state.ime_scroll = { preview_id, caret_byte, viewport, scroll };
+      // Keep automatic preedit scrolling temporary and preserve explicit user scrolling.
+      if (!composition || scroll != before_user_scroll)
+      {
+        if (scroll_offset) *scroll_offset = scroll;
+        if (focused || same_value) state.scroll = scroll;
+      }
     }
   }
   else
@@ -502,12 +581,26 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
   }
   if (focused)
   {
-    auto const x          = text_x + caret_x;
-    auto const y          = multiline ? top + area_caret_row->top - scroll.y : top;
-    auto const bottom     = y + (multiline ? area_caret_row->height : line_height);
-    auto const ime_x      = std::clamp(x, inner.left, inner.right);
-    auto const ime_top    = std::clamp(y, inner.top, inner.bottom);
-    auto const ime_bottom = std::clamp(bottom, inner.top, inner.bottom);
+    auto const x                = text_x + caret_x;
+    auto const y                = multiline ? top + area_caret_row->top - scroll.y : top;
+    auto const bottom           = y + (multiline ? area_caret_row->height : line_height);
+    auto       candidate_pos    = float2{ x, y };
+    auto       candidate_bottom = bottom;
+    if (candidate_byte)
+    {
+      auto const at = std::lower_bound(preview_offsets.begin(), preview_offsets.end(), *candidate_byte);
+      if (multiline)
+      {
+        auto const& row = area->rows[area->row_for(*at, {})];
+        candidate_pos    = { text_x + stop_x(row, *at), top + row.top - scroll.y };
+        candidate_bottom = candidate_pos.y + row.height;
+      }
+      else
+        candidate_pos.x = text_x + line.positions[at - preview_offsets.begin()];
+    }
+    auto const ime_x      = std::clamp(candidate_pos.x,  inner.left, inner.right);
+    auto const ime_top    = std::clamp(candidate_pos.y,  inner.top,  inner.bottom);
+    auto const ime_bottom = std::clamp(candidate_bottom, inner.top,  inner.bottom);
     input.update_ime_position(ime_client_point(handle, { ime_x, ime_top }), ime_client_point(handle, { ime_x, ime_bottom }));
 
     auto const now = GetTickCount64();

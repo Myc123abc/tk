@@ -80,6 +80,7 @@ public:
 
   auto& get_parse_result(TextParseResultHandle handle) const noexcept { return _parse_result_pool[handle]; }
   auto find_parse_result(uint64 text_id) const noexcept -> std::optional<TextParseResultHandle>;
+  auto parse_revision() const noexcept { return _parse_revision; }
 
   auto get_bounding_rect(StringLiteral text, std::string_view family = {}, FontStyle style = {}, TextDirection direction = {}, float tracking = {}, float limit_len = {}, std::string_view language = {}) noexcept -> std::optional<Rect>;
 
@@ -107,6 +108,7 @@ private:
   FontStyleMap<MissingTextEntries>                                  _cached_texts_with_missing_glyphs;
   ParseResultMap                                                    _cached_text_parse_results;
   ParseResultPool                                                   _parse_result_pool;
+  uint64                                                            _parse_revision{};
   std::vector<TextParseResultHandle>                                _discard_text_parse_result_handles;
   std::unordered_set<TextParseResultHandle>                         _generating_results;
   std::unordered_map<TextParseResultHandle, DeferredVerticalLayout> _deferred_vertical_layouts;

@@ -569,7 +569,9 @@ LRESULT CALLBACK WindowManager::wnd_proc(HWND handle, UINT msg, WPARAM w_param, 
 
   case WM_LBUTTONUP:
   {
-    g_input_sys.key_up(Key::Mouse_Left_Button);
+    auto point = POINT{ GET_X_LPARAM(l_param), GET_Y_LPARAM(l_param) };
+    ClientToScreen(handle, &point);
+    g_input_sys.release_left_mouse_button(handle, int2{ point.x, point.y } - windows[handle].pos());
 
     if (finish_moving_or_resizing(handle))
       ui::g_ctx.clear_state_unfocused_window();
