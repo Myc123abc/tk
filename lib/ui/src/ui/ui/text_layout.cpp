@@ -54,6 +54,7 @@ auto TextLayout::alignment(Alignment align, Direction direction, TextOrder order
 
   auto offset = 0.f;
   auto height = unit_height();
+  auto row    = size_t{};
 
   auto aligned_offset = [](float space, float padding, float extent, Alignment align) noexcept
   {
@@ -78,8 +79,8 @@ auto TextLayout::alignment(Alignment align, Direction direction, TextOrder order
     else
     {
       text.pos.x = aligned_offset(width, _padding.x, text.extent.x, align);
-      text.pos.y = offset + aligned_offset(height, _padding.y, text.extent.y, Alignment::center);
-      offset += height;
+      text.pos.y = static_cast<float>(row) * height + aligned_offset(height, _padding.y, text.extent.y, Alignment::center);
+      ++row;
     }
   };
 
@@ -91,7 +92,7 @@ auto TextLayout::alignment(Alignment align, Direction direction, TextOrder order
   if (direction == Direction::horizontal)
     _extent = { offset, height };
   else
-    _extent = { width, offset };
+    _extent = { width, static_cast<float>(row) * height };
 
   return *this;
 }

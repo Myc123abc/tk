@@ -476,11 +476,11 @@ auto select_list(StringID name, float2 pos, std::span<StringLiteral const> items
   auto const first       = max_offset > 0.f ? std::clamp(static_cast<int>(scroll / height), 0, count) : 0;
   auto const last        = max_offset > 0.f ? std::clamp(static_cast<int>(std::ceil((scroll + viewport_height) / height)), first, count) : count;
   auto const view_bottom = pos.y + viewport_height;
-  auto       y           = pos.y + first * height - scroll;
-  for (auto i = first; i < last; ++i, y += height)
+  auto const row_y       = [&](int row) { return pos.y + (static_cast<float>(row) * height - scroll); };
+  for (auto i = first; i < last; ++i)
   {
-    auto const row_top    = std::max(y, pos.y);
-    auto const row_bottom = std::min(y + height, view_bottom);
+    auto const row_top    = std::max(row_y(i), pos.y);
+    auto const row_bottom = std::min(row_y(i + 1), view_bottom);
     if (row_bottom <= row_top) continue;
     IDScope item{ i };
     auto color = i == selected && cfg.selected_color.a ? cfg.selected_color : cfg.item_color;
