@@ -17,8 +17,8 @@ export inline auto wnd_cfg = ui::WindowConfig
   .display_window_shadow         = true,
   .wireframe_color               = 0x7160e8ff,
   .display_wireframe_only_active = true,
-  .backdrop                      = ui::Backdrop::Default_Blur(),
   .background_color              = ui::color::transparent,
+  .backdrop                      = ui::Backdrop::Default_Blur(),
 };
 
 export inline auto load_image(std::string_view path) noexcept

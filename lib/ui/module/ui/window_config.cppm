@@ -17,6 +17,9 @@ struct WindowConfig
   bool                 display_wireframe_only_active{ true };
   bool                 no_resize{};
   bool                 no_move{};
+  bool                 mouse_pass_through{};
+  bool                 show_in_taskbar{ true };
+  bool                 always_on_top{};
   bool                 display_minimize_button{ true };
   bool                 display_maximize_button{ true };
   bool                 display_close_button{ true };

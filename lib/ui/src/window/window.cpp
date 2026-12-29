@@ -33,9 +33,13 @@ void Window::init_logical(int x, int y, uint width, uint height, float scale) no
   update_rect();
 }
 
-void Window::init(std::optional<float2> pos, uint width, uint height, ui::Backdrop const& backdrop, HWND owner) noexcept
+void Window::init(std::optional<float2> pos, uint width, uint height, ui::WindowConfig const& cfg, HWND owner) noexcept
 {
   constexpr auto window_style = WS_POPUP | WS_MINIMIZEBOX;
+  DWORD          ex_style     = WS_EX_NOREDIRECTIONBITMAP;
+  if (cfg.mouse_pass_through) ex_style |= WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
+  if (!cfg.show_in_taskbar)   ex_style |= WS_EX_TOOLWINDOW;
+  if (cfg.always_on_top)      ex_style |= WS_EX_TOPMOST;
 
   if (pos)
   {
@@ -51,13 +55,13 @@ void Window::init(std::optional<float2> pos, uint width, uint height, ui::Backdr
     _height  = height * _scale;
     update_rect();
 
-    _handle = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, WindowManager::Window_Class, nullptr, window_style,
+    _handle = CreateWindowExW(ex_style, WindowManager::Window_Class, nullptr, window_style,
       real_x(), real_y(), real_width(), real_height(), owner, 0, GetModuleHandleW(nullptr), 0);
     err_if(!_handle, "failed to create window");
 
-    // move window to primary monitor if it's not on any display monitors
-    auto work_area = monitor.work_rect();
-    if (!Rect(work_area).contains(int2{x, y}))
+    // Allow the top and left edges of the monitor's work area.
+    auto const work_area = monitor.work_rect();
+    if (x < work_area.left || x >= work_area.right || y < work_area.top || y >= work_area.bottom)
     {
       _x = work_area.left;
       _y = work_area.top;
@@ -67,7 +71,7 @@ void Window::init(std::optional<float2> pos, uint width, uint height, ui::Backdr
   }
   else
   {
-    _handle = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, WindowManager::Window_Class, nullptr, WS_OVERLAPPEDWINDOW,
+    _handle = CreateWindowExW(ex_style, WindowManager::Window_Class, nullptr, WS_OVERLAPPEDWINDOW,
       CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, owner, 0, GetModuleHandleW(nullptr), 0);
     err_if(!_handle, "failed to create window");
 
@@ -91,9 +95,9 @@ void Window::init(std::optional<float2> pos, uint width, uint height, ui::Backdr
   // create window render resource
   g_renderer.create_window_resource(_handle, real_width(), real_height());
 
-  init_blur_window(backdrop);
+  init_blur_window(cfg.backdrop);
 
-  ShowWindow(_handle, SW_SHOW);
+  ShowWindow(_handle, cfg.mouse_pass_through ? SW_SHOWNOACTIVATE : SW_SHOW);
 }
 
 void Window::init_blur_window(ui::Backdrop const& backdrop) noexcept

@@ -187,7 +187,7 @@ public:
 
 private:
   auto widget_hit_rect(Rect rect) const noexcept -> Rect;
-  void create_current_window(std::optional<float2> pos, float2 extent, Backdrop const& backdrop) noexcept;
+  void create_current_window(std::optional<float2> pos, float2 extent, WindowConfig const& cfg) noexcept;
   void update_window_config(WindowConfig const& cfg) noexcept;
 
   void preprocess_render() noexcept;

@@ -517,7 +517,7 @@ LRESULT CALLBACK WindowManager::wnd_proc(HWND handle, UINT msg, WPARAM w_param, 
     auto const& cfg  = window._cfg;
 
     // update window mode for mouse pass through
-    if (!window.is_resizing() && !window.is_moving() &&
+    if (!cfg.mouse_pass_through && !window.is_resizing() && !window.is_moving() &&
         !wnd_mgr._using_mouse_pass_through_windows.contains(handle) &&
         window.is_mouse_pass_through_area())
     {
@@ -665,13 +665,13 @@ auto WindowManager::create_fullscreen_window() noexcept -> HWND
   return _fullscreen_window._handle;
 }
 
-auto WindowManager::create_window(std::optional<float2> pos, uint width, uint height, ui::Backdrop const& backdrop, HWND owner) noexcept -> HWND
+auto WindowManager::create_window(std::optional<float2> pos, uint width, uint height, ui::WindowConfig const& cfg, HWND owner) noexcept -> HWND
 {
   // init window and set handle
   auto window = Window{};
-  window.init(pos, width, height, backdrop, owner);
+  window.init(pos, width, height, cfg, owner);
   
-  if (backdrop.style != ui::BackdropStyle::none)
+  if (cfg.backdrop.style != ui::BackdropStyle::none)
     _blur_windows.emplace(window._blur_window, window._handle);
 
   auto h = window._handle;

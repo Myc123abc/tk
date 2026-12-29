@@ -112,7 +112,7 @@ auto UIContext::begin(StringID name, std::optional<float2> extent, std::optional
   if (_wnd_ctx->handle)
     _wnd = g_wnd_mgr.get_window(_wnd_ctx->handle);
   else if (_wnd_ctx->init_extent && (!owner || owner->handle))
-    create_current_window(_wnd_ctx->init_pos, *_wnd_ctx->init_extent, cfg.backdrop);
+    create_current_window(_wnd_ctx->init_pos, *_wnd_ctx->init_extent, cfg);
   else
     begin_measurement();
   _wnd_ctx->is_called = true;
@@ -148,10 +148,10 @@ auto UIContext::begin(StringID name, std::optional<float2> extent, std::optional
   return !_wnd_ctx->is_closed;
 }
 
-void UIContext::create_current_window(std::optional<float2> pos, float2 extent, Backdrop const& backdrop) noexcept
+void UIContext::create_current_window(std::optional<float2> pos, float2 extent, WindowConfig const& cfg) noexcept
 {
   auto const owner_handle = _wnd_ctx->owner ? _wnd_ctx->owner->handle : nullptr;
-  _wnd_ctx->handle = g_wnd_mgr.create_window(pos, extent.x, extent.y, backdrop, owner_handle);
+  _wnd_ctx->handle = g_wnd_mgr.create_window(pos, extent.x, extent.y, cfg, owner_handle);
   _wnd             = g_wnd_mgr.get_window(_wnd_ctx->handle);
   _wnd_handles.emplace(_wnd_ctx->handle, _wnd_ctx);
 
@@ -261,7 +261,7 @@ void UIContext::end() noexcept
     desired.y = std::min(desired.y, max_extent.y);
 
     auto const cfg = _wnd->cfg();
-    create_current_window(_wnd_ctx->init_pos, desired, cfg.backdrop);
+    create_current_window(_wnd_ctx->init_pos, desired, cfg);
     _wnd->cfg() = cfg;
   }
   if (_wnd_ctx->handle)
