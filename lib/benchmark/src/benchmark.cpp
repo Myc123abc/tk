@@ -10,7 +10,6 @@ module;
 module tk.benchmark;
 
 import tk.base;
-import tk.error_handling;
 import tk.rect;
 import tk.string_id;
 import tk.ui;
@@ -69,8 +68,6 @@ void init() noexcept
 {
   tk::init();
 
-  err_if(!ui::load_font("C:/Windows/Fonts/segoeui.ttf"), "failed to load font");
-
   g_wndCfg.display_title_bar             = true;
   g_wndCfg.display_window_shadow         = true;
   g_wndCfg.display_wireframe_only_active = true;
@@ -86,9 +83,13 @@ void destroy() noexcept
 
 auto running() noexcept -> bool
 {
-  ui::begin("Benchmark", float2{ 200, 200 }, float2{ 0, 0 }, &g_is_closed, g_wndCfg);
+  if (!ui::begin("Benchmark", &g_is_closed, float2{ 200, 200 }, float2{ 0, 0 }, g_wndCfg))
+  {
+    ui::end();
+    return false;
+  }
   ui::set_background(0x000000ff);
-  return !g_is_closed;
+  return true;
 }
 
 void set_labels(StringLiteral x_label, StringLiteral y_label) noexcept

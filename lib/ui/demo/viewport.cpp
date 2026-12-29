@@ -509,7 +509,11 @@ int main()
 
   while (!is_closed)
   {
-    ui::begin("Viewport shape test", float2{ 1280, 860 }, float2{ 100, 80 }, &is_closed, config);
+    if (!ui::begin("Viewport shape test", &is_closed, float2{ 1280, 860 }, float2{ 100, 80 }, config))
+    {
+      ui::end();
+      break;
+    }
     ui::set_background(Window_Background);
 
     auto window_extent = ui::window_drawable_extent();

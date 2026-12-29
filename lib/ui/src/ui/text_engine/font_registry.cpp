@@ -110,10 +110,10 @@ auto FontRegistry::install_font(std::unique_ptr<Font> font) noexcept -> FontInfo
 {
   auto info = FontInfo{ font->family(), font->style() };
 
-  auto font_idx    = static_cast<uint>(_fonts.size());
+  auto font_idx = static_cast<uint>(_fonts.size());
+  if (!_font_idxs.emplace(font->key(), font_idx).second) return info;
+
   auto loaded_font = _fonts.emplace_back(std::move(font)).get();
-  auto res         = _font_idxs.emplace(loaded_font->key(), font_idx);
-  assert(res.second);
   _style_font_idxs[static_cast<size_t>(loaded_font->style())].emplace_back(font_idx);
 
   if (!_notdef_font) _notdef_font = loaded_font;

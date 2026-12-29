@@ -27,9 +27,9 @@ auto get_cursor_pos_on_window() noexcept -> float2
   return g_ctx.cursor_pos_on_window();
 }
 
-void begin(StringID name, std::optional<float2> extent, std::optional<float2> pos, bool* is_closed, WindowConfig const& cfg) noexcept
+auto begin(StringID name, bool* is_closed, std::optional<float2> extent, std::optional<float2> pos, WindowConfig const& cfg) noexcept -> bool
 {
-  g_ctx.begin(name, extent, pos, is_closed, cfg);
+  return g_ctx.begin(name, extent, pos, is_closed, cfg);
 }
 
 void end() noexcept

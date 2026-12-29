@@ -7,11 +7,14 @@ module;
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 
 export module tk.ui.pen;
 
 import tk.base;
 import tk.clock;
+import tk.hash;
+import tk.log;
 import tk.rect;
 import tk.string_id;
 import tk.ui;
@@ -156,6 +159,50 @@ public:
     auto const& cfg = _cfg.heading;
     adjust_pos(ui::text(text, advance_pos(), cfg.size, cfg.color, cfg.text).extent);
     _next_gap = cfg.gap;
+    return *this;
+  }
+
+  // Reserve the same space while the image loads and return ui::image's status.
+  auto draw_image(std::string_view path, float2 extent) noexcept
+  {
+    auto const pos    = advance_pos();
+    auto       result = ui::image(path, pos, pos + extent);
+    adjust_pos(extent);
+    _next_gap = _cfg.section_gap;
+    return result;
+  }
+
+  auto& draw_on_titlebar(StringLiteral text, float2 extent, std::string_view icon_path = {}) noexcept
+  {
+    constexpr auto font_size    = 12.f;
+    constexpr auto left_padding = 8.f;
+    constexpr auto icon_size    = 16.f;
+    constexpr auto icon_gap     = 6.f;
+    auto text_x = left_padding;
+    if (!icon_path.empty() && extent.x > 0 && extent.y > 0)
+    {
+      auto const icon_pos = float2{ left_padding, (extent.y - icon_size) / 2 };
+      auto       result   = ui::image(icon_path, icon_pos, icon_pos + float2{ icon_size, icon_size });
+      if (!result && !result.error().is<ImageLoadError::loading>())
+      {
+        static auto warned_icons = StringSet{};
+        if (!warned_icons.contains(icon_path))
+        {
+          warned_icons.emplace(icon_path);
+          result.error().visit(
+            [&](ImageLoadError::unexist) { warn("Title-bar icon does not exist: {}", icon_path); },
+            [&](ImageLoadError::decode_failed const& error) { warn("Could not load title-bar icon {}: {}", icon_path, error.msg); },
+            [](ImageLoadError::loading) {}
+          );
+        }
+      }
+      text_x += icon_size + icon_gap;
+    }
+
+    auto const& heading    = _cfg.heading;
+    auto const text_height = ui::text(text, font_size, heading.text).extent.y;
+    auto const top         = std::max(0.f, (extent.y - text_height) / 2);
+    ui::text(text, { text_x, top }, font_size, heading.color, heading.text);
     return *this;
   }
 

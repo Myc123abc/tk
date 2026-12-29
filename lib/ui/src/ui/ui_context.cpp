@@ -64,7 +64,7 @@ void UIContext::destroy() noexcept
   g_wnd_mgr.close_fullscreen_window();
 }
 
-void UIContext::begin(StringID name, std::optional<float2> extent, std::optional<float2> pos, bool* is_closed, WindowConfig const& cfg, WindowContext* owner, bool modal) noexcept
+auto UIContext::begin(StringID name, std::optional<float2> extent, std::optional<float2> pos, bool* is_closed, WindowConfig const& cfg, WindowContext* owner, bool modal) noexcept -> bool
 {
   err_if(_call_begin, "begin is called but end not be called");
   if (!_frame_start) _frame_start = Clock::now();
@@ -139,8 +139,11 @@ void UIContext::begin(StringID name, std::optional<float2> extent, std::optional
 
   _wnd->clear_interaction_areas();
   _wnd_ctx->frame_data.clear();
+  if (_wnd_ctx->handle && cfg.background_color.a > 0)
+    ui::set_background(cfg.background_color);
   if (_wnd->is_fullscreen())
     _wnd->add_move_invalid_area({ 0, 0, static_cast<LONG>(_wnd->width()), static_cast<LONG>(_wnd->height()) });
+  return !_wnd_ctx->is_closed;
 }
 
 void UIContext::create_current_window(std::optional<float2> pos, float2 extent, Backdrop const& backdrop) noexcept

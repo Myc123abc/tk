@@ -32,7 +32,12 @@ public:
       return;
     }
 
-    ui::begin(_name, _ext, _pos, &_is_closed, _cfg);
+    if (!ui::begin(_name, &_is_closed, _ext, _pos, _cfg))
+    {
+      ui::end();
+      _is_shown = false;
+      return;
+    }
 
     auto is_maximized  = ui::is_maximized_window();
     auto is_fullscreen = ui::is_fullscreen_window();

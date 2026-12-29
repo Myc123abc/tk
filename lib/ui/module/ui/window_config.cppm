@@ -11,10 +11,10 @@ export namespace tk::ui {
 
 struct WindowConfig
 {
-  bool                 display_title_bar{};
-  bool                 display_window_shadow{};
-  std::optional<Color> wireframe_color{};
-  bool                 display_wireframe_only_active{};
+  bool                 display_title_bar{ true };
+  bool                 display_window_shadow{ true };
+  std::optional<Color> wireframe_color{ 0x7160e8ff };
+  bool                 display_wireframe_only_active{ true };
   bool                 no_resize{};
   bool                 no_move{};
 
@@ -82,6 +82,7 @@ struct WindowConfig
   bool   display_maximize_button{ true };
   bool   display_close_button{ true };
   float2 auto_size_padding{ 16, 12 };
+  Color  background_color{ color::white };
 };
 
 using Backdrop      = WindowConfig::Backdrop;

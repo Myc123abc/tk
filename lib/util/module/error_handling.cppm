@@ -1,6 +1,8 @@
 module;
 
 #include <windows.h>
+#include <cstdio>
+#include <cstdlib>
 #include <string_view>
 #include <print>
 
@@ -8,19 +10,26 @@ export module tk.error_handling;
 
 import tk.log;
 
+[[noreturn]] inline void exit_fatal(std::FILE* stream) noexcept
+{
+  std::fflush(stream);
+  // Fatal errors can leave workers running, so skip static destructors.
+  std::_Exit(EXIT_FAILURE);
+}
+
 export namespace tk {
 
-inline void exit(std::string_view msg) noexcept
+[[noreturn]] inline void exit(std::string_view msg) noexcept
 {
   std::println("{}", msg);
-  std::exit(EXIT_FAILURE);
+  exit_fatal(stdout);
 }
 
 template <typename... T>
-inline void exit(std::format_string<T...> const fmt, T&&... args) noexcept
+[[noreturn]] inline void exit(std::format_string<T...> const fmt, T&&... args) noexcept
 {
   std::println(fmt, std::forward<T>(args)...);
-  std::exit(EXIT_FAILURE);
+  exit_fatal(stdout);
 }
 
 inline void exit_if(bool b, std::string_view msg) noexcept
@@ -39,7 +48,7 @@ inline void err_if(bool b, std::string_view msg) noexcept
   if (b) [[unlikely]]
   {
     error(msg);
-    std::exit(EXIT_FAILURE);
+    exit_fatal(stderr);
   }
 }
 
@@ -49,7 +58,7 @@ inline void err_if(bool b, std::format_string<T...> const fmt, T&&... args) noex
   if (b) [[unlikely]]
   {
     error(fmt, std::forward<T>(args)...);
-    std::exit(EXIT_FAILURE);
+    exit_fatal(stderr);
   }
 }
 

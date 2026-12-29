@@ -25,22 +25,21 @@ auto get_cursor_pos() noexcept -> float2;
 auto get_cursor_pos_on_window() noexcept -> float2;
 
 /**
- * begin a window
+ * Begin a window and return whether to submit its contents. Always call end(),
+ * even when begin() returns false. Stop calling begin() after the window closes.
  * @param name unique name among top-level windows
+ * @param is_closed optional output for the current close state
  * @param extent window client extent; controls determine it when omitted
  * @param pos window position; the system chooses it when omitted
- * @param is_closed make the window can be closed if is_closed is not nullptr,
- *                  and this is only a flag to indicate whether the window is closed,
- *                  if you want to close the window, stop call the begin and end of this window
  */
-void begin(StringID name, std::optional<float2> extent = {}, std::optional<float2> pos = {}, bool* is_closed = {}, WindowConfig const& cfg = {}) noexcept;
+auto begin(StringID name, bool* is_closed = {}, std::optional<float2> extent = {}, std::optional<float2> pos = {}, WindowConfig const& cfg = {}) noexcept -> bool;
 
-// end a window
+// Finish the window and update the optional close flag passed to begin().
 void end() noexcept;
 
 struct SubWindowConfig
 {
-  WindowConfig window{ .display_title_bar = true, .display_window_shadow = true };
+  WindowConfig window;
   bool         modal{ true };
 };
 
