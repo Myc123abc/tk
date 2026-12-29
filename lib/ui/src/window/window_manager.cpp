@@ -11,17 +11,20 @@ module;
 #include <string>
 #include <utility>
 
-module tk.renderer;
+module tk.window;
 
 import :window_manager;
 import :monitor;
 import :compositor;
-import :window.config;
+import :config;
+import tk.renderer;
 import tk.ui.input_system;
 import tk.ui.context;
 import tk.ui.input_types;
 import tk.ui.window_config;
 import tk.error_handling;
+import tk.rect;
+import tk.base;
 
 using namespace tk;
 using namespace tk::ui;
@@ -55,9 +58,9 @@ auto fit_to_work_area(Rect rect, Rect work_area) noexcept -> Rect
   return { pos, pos + extent };
 }
 
-void set_cursor(ResizeType type, bool text_cursor) noexcept
+void set_cursor(tk::window::ResizeType type, bool text_cursor) noexcept
 {
-  using enum ResizeType;
+  using enum tk::window::ResizeType;
   auto cursor = text_cursor ? IDC_IBEAM : IDC_ARROW;
   switch (type)
   {
@@ -127,7 +130,7 @@ auto is_modifier_down(Key key) noexcept -> bool
 
 }
 
-namespace tk::renderer {
+namespace tk::window {
 
 void WindowManager::init() noexcept
 {

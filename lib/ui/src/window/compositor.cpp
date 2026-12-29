@@ -2,16 +2,16 @@ module;
 
 #include "effect/effect.h"
 
-module tk.renderer;
+module tk.window;
 
 import :compositor;
-import :core;
 import tk.base;
 import tk.error_handling;
+import tk.renderer;
 import tk.ui.window_config;
 
 using namespace tk;
-using namespace tk::renderer;
+using namespace tk::window;
 
 namespace {
 
@@ -158,7 +158,7 @@ auto CreateAcrylicBrush(
 	ThrowIfFailed(
 		effectBrush->SetSourceParameter(HStringReference(L"Noice").Get(), surfaceBrush.as<ICompositionBrush>().get())
 	); 
-	ThrowIfFailed(
+  ThrowIfFailed(
 		effectBrush->SetSourceParameter(HStringReference(L"Backdrop").Get(), TryAs<ICompositionBrush>(backdropBrush).Get())
 	);
 
@@ -169,7 +169,7 @@ auto CreateAcrylicBrush(
 
 }
 
-namespace tk::renderer {
+namespace tk::window {
 
 void Compositor::init() noexcept
 {
@@ -186,7 +186,7 @@ void Compositor::init() noexcept
   _compositor = winrt::Windows::UI::Composition::Compositor{};
 
   // create compositor graphics device
-  _device = CreateCompositionGraphicsDevice(_compositor, g_core.device_d2d());
+  _device = CreateCompositionGraphicsDevice(_compositor, renderer::g_core.device_d2d());
 
   // create wic factory
 	err_if(CoCreateInstance(CLSID_WICImagingFactory2, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&_wic_factory)),

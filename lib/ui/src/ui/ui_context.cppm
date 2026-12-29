@@ -26,6 +26,9 @@ import tk.renderer;
 import tk.singleton;
 import tk.string_id;
 import tk.ui;
+import tk.window;
+
+using namespace tk::window;
 
 export namespace tk::ui {
 
@@ -117,7 +120,7 @@ public:
   void custom_transform_end() noexcept { err_if(_custom_transform_depth == 0, "transform_end called without transform_beg"); --_custom_transform_depth; }
   auto has_custom_transform() const noexcept { return _custom_transform_depth != 0; }
 
-  void set_render_pos(float x, float y) noexcept { _wnd_ctx->render_pos = { x + renderer::Window_Shadow_Thickness, y + renderer::Window_Shadow_Thickness }; }
+  void set_render_pos(float x, float y) noexcept { _wnd_ctx->render_pos = { x + Window_Shadow_Thickness, y + Window_Shadow_Thickness }; }
   auto get_render_pos() const noexcept { return _wnd_ctx->render_pos; }
   // Raw physical pixels for window-space hit testing.
   auto cursor_pos_on_window() const noexcept { return _cursor_pos_on_window; }
@@ -192,7 +195,7 @@ private:
 
   void add_title_bar() noexcept;
   void fullscreen_process() noexcept;
-  void window_shadow_wireframe_process(WindowContext& wnd_ctx, renderer::Window const& wnd, Rect scissor_rect) noexcept;
+  void window_shadow_wireframe_process(WindowContext& wnd_ctx, Window const& wnd, Rect scissor_rect) noexcept;
 
 private:
   template <typename... Parts>
@@ -227,11 +230,11 @@ private:
   std::unordered_map<WindowKey, WindowContext, WindowKeyHash> _wnd_ctxs;
   std::unordered_map<HWND, WindowContext*>                    _wnd_handles;
 
-  renderer::Window*            _wnd{};
-  std::deque<renderer::Window> _measurement_windows;
-  WindowContext*               _wnd_ctx{};
-  HWND                         _fullscreen_window{};
-  bool                         _fullscreen_window_need_clear{};
+  Window*            _wnd{};
+  std::deque<Window> _measurement_windows;
+  WindowContext*     _wnd_ctx{};
+  HWND               _fullscreen_window{};
+  bool               _fullscreen_window_need_clear{};
 
   bool                     _call_begin{};
   uint                     _custom_transform_depth{};
@@ -247,7 +250,7 @@ private:
 
   struct ParentWindowScope
   {
-    renderer::Window*                     window;
+    Window*                               window;
     WindowContext*                        context;
     bool*                                 is_window_closed_ptr;
     float2                                cursor_pos;

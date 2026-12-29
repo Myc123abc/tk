@@ -7,6 +7,16 @@ A visual novel engine designed to make visual novel creation accessible to every
 
 Is still in the early stages of development.
 
+## Performance Monitor
+- [ ] CPU usage
+- [ ] GPU usage
+- [ ] RAM usage
+- [ ] GPU memory usage
+- [ ] Power consumption
+- [ ] FPS and frame time
+- [ ] Response time
+- [ ] Disk I/O
+
 ## TODO
 - [ ] Add more controls to the UI framework.
 - [x] Add MSDF glyph cache files generation and preloading.

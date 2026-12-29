@@ -18,8 +18,10 @@ import tk.unicode;
 import tk.ui.context;
 import tk.ui.text.engine;
 import tk.ui.text.glyph_cacher;
+import tk.window;
 
 using namespace tk::renderer;
+using namespace tk::window;
 using namespace tk::ui;
 
 namespace tk {

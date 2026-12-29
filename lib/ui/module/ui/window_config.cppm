@@ -17,6 +17,11 @@ struct WindowConfig
   bool                 display_wireframe_only_active{ true };
   bool                 no_resize{};
   bool                 no_move{};
+  bool                 display_minimize_button{ true };
+  bool                 display_maximize_button{ true };
+  bool                 display_close_button{ true };
+  float2               auto_size_padding{ 16, 12 };
+  Color                background_color{ color::white };
 
   struct Backdrop
   {
@@ -77,12 +82,6 @@ struct WindowConfig
     }
 
   } backdrop;
-
-  bool   display_minimize_button{ true };
-  bool   display_maximize_button{ true };
-  bool   display_close_button{ true };
-  float2 auto_size_padding{ 16, 12 };
-  Color  background_color{ color::white };
 };
 
 using Backdrop      = WindowConfig::Backdrop;

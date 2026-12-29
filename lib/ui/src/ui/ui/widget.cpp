@@ -25,10 +25,12 @@ import tk.renderer;
 import tk.string_id;
 import tk.ui.context;
 import tk.ui.input_system;
+import tk.window;
 
 using namespace tk;
 using namespace tk::ui;
 using namespace tk::renderer;
+using namespace tk::window;
 
 namespace {
 

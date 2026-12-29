@@ -6,19 +6,22 @@ module;
 #include <cassert>
 #include <optional>
 
-module tk.renderer;
+module tk.window;
 
 import :monitor;
-import :window;
-import :window.config;
+import :config;
 import :window_manager;
 import tk.error_handling;
+import tk.renderer;
 import tk.ui.context;
 import tk.ui.window_config;
+import tk.base;
+import tk.rect;
 
 using namespace tk::ui;
+using namespace tk::renderer;
 
-namespace tk::renderer {
+namespace tk::window {
 
 void Window::init_logical(int x, int y, uint width, uint height, float scale) noexcept
 {

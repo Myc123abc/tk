@@ -18,7 +18,6 @@ import :engine.copy_engine;
 import :descriptor_heap_manager;
 import :line_coverage_atlas;
 import :pipeline_system;
-import :window_manager;
 import :context;
 import :frame_data;
 import tk.ui.context;
@@ -26,6 +25,9 @@ import tk.async;
 import tk.error_handling;
 import tk.flag;
 import tk.renderer.shader_type;
+import tk.window;
+
+using namespace tk::window;
 
 namespace tk::renderer {
 
@@ -46,7 +48,7 @@ void Renderer::init() noexcept
   g_comp_engine.init();
   g_copy_engine.init(); 
 
-  init_images();  
+  init_images();
 }
 
 void Renderer::init_images() noexcept

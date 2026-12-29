@@ -6,12 +6,12 @@ module;
 #include <cassert>
 #include <string>
 
-export module tk.renderer:monitor;
+export module tk.window:monitor;
 
 import tk.rect;
 import tk.base;
 
-export namespace tk::renderer {
+export namespace tk::window {
 
 class Monitor
 {

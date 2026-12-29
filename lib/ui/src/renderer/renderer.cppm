@@ -11,17 +11,13 @@ module;
 export module tk.renderer;
 
 export import :command;
-export import :compositor;
 export import :config;
+export import :core;
 export import :engine.copy_engine;
 export import :frame_data;
 export import :image;
 export import :image_manager;
 export import :line_coverage_atlas;
-export import :monitor;
-export import :window;
-export import :window.config;
-export import :window_manager;
 export import tk.renderer.image_handle;
 export import tk.renderer.shader_type;
 import :render_resource;

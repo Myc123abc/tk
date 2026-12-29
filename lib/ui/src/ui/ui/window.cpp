@@ -9,16 +9,16 @@ module tk.ui;
 import :geometry;
 import :window;
 import tk.base;
-import tk.renderer;
 import tk.string_id;
 import tk.ui.config;
 import tk.ui.context;
+import tk.window;
 
 namespace tk::ui {
 
 auto get_cursor_pos() noexcept -> float2
 {
-  return renderer::get_cursor_pos();
+  return window::get_cursor_pos();
 }
 
 auto get_cursor_pos_on_window() noexcept -> float2

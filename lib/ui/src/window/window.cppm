@@ -6,14 +6,15 @@ module;
 #include <string>
 #include <vector>
 
-export module tk.renderer:window;
+export module tk.window:window;
 
 import :compositor;
-import :window.config;
+import :config;
 import tk.base;
 import tk.rect;
+import tk.ui.window_config;
 
-export namespace tk::renderer {
+export namespace tk::window {
 
 enum class ResizeType
 {

@@ -27,8 +27,10 @@ import tk.ui.input_system;
 import tk.ui.config;
 import tk.ui.text.config;
 import tk.ui.text.engine;
+import tk.window;
 
 using namespace tk::renderer;
+using namespace tk::window;
 
 namespace tk::ui {
 
@@ -73,10 +75,10 @@ auto UIContext::begin(StringID name, std::optional<float2> extent, std::optional
 
   auto begin_measurement = [&]
   {
-    auto cursor_pos = renderer::get_cursor_pos();
+    auto cursor_pos = window::get_cursor_pos();
     auto monitor    = _wnd_ctx->init_pos
-      ? renderer::Monitor{ Rect{ *_wnd_ctx->init_pos, *_wnd_ctx->init_pos + float2{ 1, 1 } } }
-      : renderer::Monitor{ POINT{ cursor_pos.x, cursor_pos.y } };
+      ? window::Monitor{ Rect{ *_wnd_ctx->init_pos, *_wnd_ctx->init_pos + float2{ 1, 1 } } }
+      : window::Monitor{ POINT{ cursor_pos.x, cursor_pos.y } };
     auto const initial_pos = _wnd_ctx->init_pos.value_or(float2{ cursor_pos.x, cursor_pos.y });
     // Measure parent and subwindow content in separate logical windows.
     auto const depth = _parent_windows.size();
@@ -519,7 +521,7 @@ void UIContext::postprocess_render() noexcept
   }
 }
 
-void UIContext::window_shadow_wireframe_process(WindowContext& wnd_ctx, renderer::Window const& wnd, Rect scissor_rect) noexcept
+void UIContext::window_shadow_wireframe_process(WindowContext& wnd_ctx, Window const& wnd, Rect scissor_rect) noexcept
 {
   auto const& cfg = wnd.cfg();
   if (!cfg.display_window_shadow && !cfg.wireframe_color)

@@ -8,7 +8,7 @@ module;
 #include <unordered_map>
 #include <unordered_set>
 
-export module tk.renderer:window_manager;
+export module tk.window:window_manager;
 
 import :window;
 import tk.singleton;
@@ -16,7 +16,7 @@ import tk.base;
 import tk.rect;
 import tk.ui.window_config;
 
-export namespace tk::renderer {
+export namespace tk::window {
 
 inline auto get_cursor_pos() noexcept
 {

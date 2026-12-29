@@ -7,12 +7,12 @@ module;
 #include <windows.ui.composition.h>
 #include <wincodec.h>
 
-export module tk.renderer:compositor;
+export module tk.window:compositor;
 
 import tk.singleton;
 import tk.ui.window_config;
 
-export namespace tk::renderer {
+export namespace tk::window {
 
 class Compositor : public Singleton<Compositor>
 {
