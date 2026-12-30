@@ -21,6 +21,7 @@ export import :line_coverage_atlas;
 export import tk.renderer.image_handle;
 export import tk.renderer.shader_type;
 import :render_resource;
+import tk.clock;
 import tk.rect;
 import tk.singleton;
 
@@ -84,8 +85,8 @@ private:
   ImageHandle _discard_image;
   ImageHandle _composite_image;
 
-  bool   _need_vsync{};
-  double _vsync_dur{};
+  bool         _need_vsync{};
+  Microseconds _vsync_dur{};
 };
 
 auto& g_renderer = Renderer::instance();

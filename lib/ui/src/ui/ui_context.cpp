@@ -53,7 +53,7 @@ auto is_caps_locked() noexcept -> bool
 void UIContext::init() noexcept
 {
   _frame_start.reset();
-  _delta_time = 0;
+  _delta_time = {};
   _fullscreen_window = g_wnd_mgr.create_fullscreen_window();
   g_text_engine.init();
   FrameData::init();
@@ -409,7 +409,7 @@ void UIContext::render() noexcept
       g_renderer.submit({ handle, data });
     }
     else
-    { 
+    {
       if (wnd_ctx.need_clear)
       {
         wnd_ctx.need_clear = false;
@@ -795,7 +795,7 @@ auto UIContext::get_tween(size_t id, Microseconds forward_dur, Microseconds reve
 {
   auto const [it, inserted] = _tweens.try_emplace(id);
   if (inserted)
-    it->second.init(forward_dur.count(), reverse_dur.count(), {}, ease);
+    it->second.init(forward_dur, reverse_dur, {}, ease);
   return &it->second;
 }
 
@@ -977,7 +977,7 @@ void UIContext::postprocess() noexcept
 
   // tk::update() ends here, after presentation. Share one delta across the next frame.
   auto const now = Clock::now();
-  _delta_time  = Clock::elapsed<Microseconds>(_frame_start.value_or(now), now);
+  _delta_time  = std::chrono::duration_cast<Microseconds>(now - _frame_start.value_or(now));
   _frame_start = now;
   ++_frame_index;
 }
@@ -1022,7 +1022,7 @@ void UIContext::viewport_begin(StringID name, Rect rect) noexcept
 
   auto& info = _viewport_infos[id];
   info.call_cnt += 1;
-  
+
   // Because viewport operation only run on non-resizing window,
   // so we not need to process resizing process for rect.
 

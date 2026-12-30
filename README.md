@@ -13,7 +13,7 @@ Is still in the early stages of development.
 - [ ] RAM usage
 - [ ] GPU memory usage
 - [ ] Power consumption
-- [ ] FPS and frame time
+- [x] FPS and frame time
 - [ ] Response time
 - [ ] Disk I/O
 

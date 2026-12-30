@@ -8,6 +8,7 @@ export module tk.ui:tween;
 
 import :common;
 import tk.base;
+import tk.clock;
 
 export namespace tk::ui {
 
@@ -31,8 +32,8 @@ public:
 
   using Ease = std::function<double(double)>;
 
-  auto init(double forward_dur, double reverse_dur, Mode mode = {}, Ease ease = linear) noexcept -> Tween&;
-  auto init(double dur, Mode mode = {}, Ease ease = linear) noexcept -> Tween&;
+  auto init(Microseconds forward_dur, Microseconds reverse_dur, Mode mode = {}, Ease ease = linear) noexcept -> Tween&;
+  auto init(Microseconds dur, Mode mode = {}, Ease ease = linear) noexcept -> Tween&;
 
   auto start() noexcept -> Tween&;
   auto reset() noexcept -> Tween&;
@@ -84,16 +85,16 @@ public:
   LoopTrigger& operator=(LoopTrigger const&) = delete;
   LoopTrigger& operator=(LoopTrigger&&)      = delete;
 
-  void init(uint dur, bool b) noexcept;
+  void init(Microseconds dur, bool b) noexcept;
 
-  void update(double delta = ui::delta_time()) noexcept;
+  void update(Microseconds delta = ui::delta_time()) noexcept;
 
   constexpr operator bool() const noexcept { return _b; }
 
 private:
-  uint   _dur{};
-  double _time{};
-  bool   _b{};
+  Microseconds _dur{};
+  Microseconds _time{};
+  bool         _b{};
 };
 
 }

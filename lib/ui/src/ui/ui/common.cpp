@@ -1,12 +1,13 @@
 module tk.ui;
 
 import :common;
+import tk.clock;
 import tk.string_id;
 import tk.ui.context;
 
 namespace tk::ui {
 
-auto delta_time() noexcept -> double
+auto delta_time() noexcept -> Microseconds
 {
   return g_ctx.delta_time();
 }

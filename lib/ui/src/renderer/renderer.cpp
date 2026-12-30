@@ -22,6 +22,7 @@ import :context;
 import :frame_data;
 import tk.ui.context;
 import tk.async;
+import tk.clock;
 import tk.error_handling;
 import tk.flag;
 import tk.renderer.shader_type;
@@ -35,7 +36,7 @@ namespace {
 
 constexpr auto Default_Image_Init_Width  = 512;
 constexpr auto Default_Image_Init_Height = 512;
-constexpr auto Cancel_Vsync_Duration     = 200'000;
+constexpr auto Cancel_Vsync_Duration     = 200ms;
 
 }
 

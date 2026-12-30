@@ -238,7 +238,7 @@ private:
 
   bool                     _call_begin{};
   uint                     _custom_transform_depth{};
-  double                   _delta_time{};
+  Microseconds             _delta_time{};
   std::optional<TimePoint> _frame_start;
   uint64                   _frame_index{};
   float2                   _cursor_pos_on_window{};

@@ -4,15 +4,16 @@ module;
 
 export module tk.ui:common;
 
+import tk.clock;
 import tk.hash;
 import tk.string_id;
 
 export namespace tk::ui {
 
 /**
- * Get the duration of the most recently completed UI frame, in microseconds.
+ * Get the duration of the most recently completed UI frame.
  */
-auto delta_time() noexcept -> double;
+auto delta_time() noexcept -> Microseconds;
 
 /**
  * push a scope onto the id stack, every widget id generated before the matching pop_id

@@ -5,6 +5,7 @@ module;
 export module tk.ui.demo.window.test_window_2;
 
 import tk.base;
+import tk.clock;
 import tk.ui;
 import tk.ui.demo.font;
 import tk.ui.demo.playback_button;
@@ -23,9 +24,9 @@ public:
   void init() noexcept
   {
     playback_btn.init("playback button");
-    progress_tween.init(1'000'000);
-    loop_trigger.init(1'000'000, true);
-    circle_lerplocator.init(250'000, ui::Tween::Mode::loop);
+    progress_tween.init(1s);
+    loop_trigger.init(1s, true);
+    circle_lerplocator.init(250ms, ui::Tween::Mode::loop);
   }
 
 private:

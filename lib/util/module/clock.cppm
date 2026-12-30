@@ -6,6 +6,9 @@ export module tk.clock;
 
 export namespace tk {
 
+using std::chrono::operator<=>;
+using std::chrono::operator==;
+
 using std::chrono_literals::operator""h;
 using std::chrono_literals::operator""min;
 using std::chrono_literals::operator""s;

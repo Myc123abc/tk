@@ -1,6 +1,7 @@
 module;
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 
@@ -32,17 +33,17 @@ auto Tween::get_frame_stamp() noexcept -> FrameStamp
   return { Clock::since_epoch<Microseconds>(time), g_ctx._frame_index };
 }
 
-auto Tween::init(double forward_dur, double reverse_dur, Mode mode, Ease ease) noexcept -> Tween&
+auto Tween::init(Microseconds forward_dur, Microseconds reverse_dur, Mode mode, Ease ease) noexcept -> Tween&
 {
-  _forward_dur = forward_dur;
-  _reverse_dur = reverse_dur;
+  _forward_dur = static_cast<double>(forward_dur.count());
+  _reverse_dur = static_cast<double>(reverse_dur.count());
   _mode        = mode;
   _ease        = ease ? ease : linear;
   _last_frame_index.reset();
   return *this;
 }
 
-auto Tween::init(double dur, Mode mode, Ease ease) noexcept -> Tween&
+auto Tween::init(Microseconds dur, Mode mode, Ease ease) noexcept -> Tween&
 {
   return init(dur, dur, mode, ease);
 }
@@ -109,7 +110,7 @@ auto Tween::reverse() noexcept -> Tween&
 void Tween::sample(double phase, double elapsed) noexcept
 {
   auto const duration = _reversed ? _reverse_dur : _forward_dur;
-  auto const advance = duration ? elapsed / duration : 1.0;
+  auto const advance  = duration ? elapsed / duration : 1.0;
   _x = phase + (_reversed ? -advance : advance);
   if (_mode == Mode::loop && duration > 0)
     _x -= std::floor(_x);
@@ -122,25 +123,25 @@ void Tween::sample(double phase, double elapsed) noexcept
   _y = _ease(_x);
 }
 
-void LoopTrigger::init(uint dur, bool b) noexcept
+void LoopTrigger::init(Microseconds dur, bool b) noexcept
 {
-  _dur  = dur;
+  _dur  = std::max(dur, Microseconds{});
   _time = {};
   _b    = b;
 }
 
-void LoopTrigger::update(double delta) noexcept
+void LoopTrigger::update(Microseconds delta) noexcept
 {
-  if (!_dur)
+  if (_dur == Microseconds{})
   {
-    if (delta > 0) _b = !_b;
+    if (delta > Microseconds{}) _b = !_b;
     return;
   }
   _time += delta;
   if (_time >= _dur)
   {
     // Two intervals restore the original state.
-    _time = std::fmod(_time, 2.0 * _dur);
+    _time %= 2 * _dur;
     if (_time >= _dur)
     {
       _b     = !_b;

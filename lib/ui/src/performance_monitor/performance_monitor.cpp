@@ -1,20 +1,30 @@
 module tk.performance_monitor;
 
-import :contenxt;
+import :context;
 
-namespace tk {
+namespace tk::perf {
 
-void enable_performance_monitor() noexcept
+void enable() noexcept
 {
   g_pm_ctx.enable();
 }
 
-void disable_performance_monitor() noexcept
+void disable() noexcept
 {
   g_pm_ctx.disable();
 }
 
-void show_performance_monitor() noexcept
+void set_frame_limit_enabled(bool enabled) noexcept
+{
+  g_pm_ctx.set_frame_limit_enabled(enabled);
+}
+
+void set_precise_pacing(bool enabled) noexcept
+{
+  g_pm_ctx.set_precise_pacing(enabled);
+}
+
+void show() noexcept
 {
   g_pm_ctx.show();
 }

@@ -1,16 +1,29 @@
+module;
+
+#include <format>
+
 module tk.performance_monitor;
 
-import :contenxt;
+import :context;
 import tk.ui;
+import tk.ui.pen;
 import tk.base;
+import tk.clock;
 import tk.window;
+import tk.ui.color;
 
 using namespace tk::ui;
 using namespace tk::window;
 
-namespace tk {
+namespace tk::perf {
 
-void PerformanceMonitorContext::show() const noexcept
+void PerformanceMonitorContext::enable() noexcept
+{
+  _enabled = true;
+  _fps.init(Target_FPS);
+}
+
+void PerformanceMonitorContext::show() noexcept
 {
   if (!_enabled) return;
 
@@ -31,8 +44,29 @@ void PerformanceMonitorContext::show() const noexcept
   static auto extent = float2{ 200, 50 };
   static auto pos    = float2{ get_virtual_screen_rect().width() - extent.x, 0 };
 
-  begin("tk::performance_monitor", {}, extent, pos, wnd_cfg);
+  update_fps();
+
+  if (begin("tk::performance_monitor", {}, extent, pos, wnd_cfg))
+  {
+    auto pen = Pen{ { .origin = { 12, 14 } } };
+    pen.draw_text(_fps_text, _fps_warning ? ui::color::red : ui::color::green);
+  }
   end();
+}
+
+void PerformanceMonitorContext::update_fps() noexcept
+{
+  _fps.update();
+  _elapsed += delta_time();
+  auto const fps = _fps.get();
+  if (fps > 0 && (_fps_text.empty() || _elapsed >= 100ms))
+  {
+    constexpr auto warning_fps  = Target_FPS * .99f;
+    constexpr auto recovery_fps = Target_FPS * .995f;
+    _fps_warning = fps < (_fps_warning ? recovery_fps : warning_fps);
+    _fps_text    = std::format("{:.0f} FPS  |  {:.2f} ms", fps, _fps.frame_time_ms());
+    _elapsed     = {};
+  }
 }
 
 }

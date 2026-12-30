@@ -154,6 +154,13 @@ private:
   }
 
 public:
+  auto& draw_text(StringLiteral text, Color text_color = color::black, float size = 14.f, TextConfig const& cfg = {}) noexcept
+  {
+    adjust_pos(ui::text(text, advance_pos(), size, text_color, cfg).extent);
+    _next_gap = _cfg.section_gap;
+    return *this;
+  }
+
   auto& draw_heading(StringLiteral text) noexcept
   {
     auto const& cfg = _cfg.heading;

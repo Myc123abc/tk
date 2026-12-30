@@ -6,8 +6,9 @@ module;
 export module tk.ui.demo.window.test_window_1;
 
 import tk.base;
+import tk.clock;
 import tk.ui;
-import tk.ui.demo.fps;
+import tk.performance_monitor;
 import tk.ui.demo.window.base;
 import tk.ui.demo.window.common;
 
@@ -28,12 +29,12 @@ public:
 
   void calc_fps() noexcept
   {
-    static auto acc_time = 0;
+    static auto acc_time = Microseconds{};
     acc_time += ui::delta_time();
-    if (acc_time >= 1000'000)
+    if (acc_time >= 1s)
     {
       fps_text = std::format("{:.0f}", fps.get());
-      acc_time = 0;
+      acc_time = {};
     }
     fps.update();
   }
@@ -42,7 +43,7 @@ private:
   void close_confirm_window() noexcept;
 
 private:
-  Fps         fps;
+  perf::FPS   fps;
   std::string fps_text;
   bool        is_confirm_window_closed{ true };
 };
