@@ -4,6 +4,7 @@ module;
 #include <dwmapi.h>
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <functional>
 #include <ranges>
@@ -156,26 +157,46 @@ void Renderer::process_render() noexcept
   _can_idle = !_render_infos.empty() && _destroied_windows.empty();
   if (_measure_frame_waits) _frame_wait_times = {};
 
-  for (auto [handle, data, blur_host_window, blur_window_rect, redraw_mode] : _render_infos)
+  // Only windows that need a new frame should participate in pacing.
+  auto can_retain = [&](RenderInfo const& info)
   {
-    // continue if the window is destoried
-    if (_destroied_windows.contains(handle)) continue;
-    auto& res = _res[handle];
-    auto const retain_frame = redraw_mode != ui::RedrawMode::always && data &&
-                              !_need_vsync && !_show_blur_wnds.contains(handle);
-    if (retain_frame)
-    {
-      g_sub_tracker.enable_content_revisions();
-      if (res.can_skip_frame(*data)) continue;
-    }
+    return info.redraw_mode != ui::RedrawMode::always && info.frame_data && !_need_vsync && !_show_blur_wnds.contains(info.handle);
+  };
+  std::erase_if(_render_infos, [&](RenderInfo const& info)
+  {
+    if (_destroied_windows.contains(info.handle)) return true;
+    if (!can_retain(info)) return false;
+    g_sub_tracker.enable_content_revisions();
+    return _res[info.handle].can_skip_frame(*info.frame_data);
+  });
+  if (!_render_infos.empty()) _can_idle = false;
 
-    // A failed acquisition still needs an immediate retry.
-    _can_idle = false;
-    // A busy window can keep its last frame while others draw.
-    // Clears and resize transitions must run.
-    auto const wait          = _render_infos.size() == 1 || _need_vsync || !data || blur_host_window;
+  // Wait for any swap chain, then probe the others without blocking. Bound
+  // the wait so a stalled group cannot prevent message processing.
+  auto const count = _render_infos.size();
+  auto       ready = count;
+  if (count > 1 && count <= MAXIMUM_WAIT_OBJECTS && !_need_vsync)
+  {
+    auto const start = _measure_frame_waits ? Clock::now() : TimePoint{};
+    std::array<HANDLE, MAXIMUM_WAIT_OBJECTS> handles;
+    for (size_t i = 0; i < count; ++i)
+      handles[i] = _res[_render_infos[i].handle].frame_latency_handle();
+    auto const result = WaitForMultipleObjects(static_cast<DWORD>(count), handles.data(), FALSE, 1);
+    err_if(result == WAIT_FAILED, "failed to wait for swapchains");
+    if (result != WAIT_TIMEOUT) ready = result - WAIT_OBJECT_0;
+    if (_measure_frame_waits)
+      _frame_wait_times.acquire += Microseconds{ Clock::elapsed<Microseconds, Microseconds::rep>(start) };
+  }
+
+  for (size_t i = 0; i < count; ++i)
+  {
+    auto const& [handle, data, blur_host_window, blur_window_rect, redraw_mode] = _render_infos[i];
+    auto&      res           = _res[handle];
+    auto const wait          = count == 1 || _need_vsync || !data || blur_host_window;
     auto const acquire_start = _measure_frame_waits ? Clock::now() : TimePoint{};
-    auto const acquired      = res.acquire_frame(wait);
+    // The group wait already consumed the winning swap-chain slot.
+    auto const acquired = i == ready || res.acquire_frame(wait);
+    if (i == ready) res.wait_for_frame_completion();
     if (_measure_frame_waits)
       _frame_wait_times.acquire += Microseconds{ Clock::elapsed<Microseconds, Microseconds::rep>(acquire_start) };
     if (!acquired) continue;
@@ -183,7 +204,7 @@ void Renderer::process_render() noexcept
     res.render_begin();
     render(res, data);
     res.render_end();
-    if (retain_frame)
+    if (can_retain(_render_infos[i]))
       res.remember_frame(*data, redraw_mode == ui::RedrawMode::adaptive);
     else
       res.forget_frame();

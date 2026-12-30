@@ -65,6 +65,8 @@ public:
   void resize(uint width, uint height) noexcept;
 
   [[nodiscard]] auto acquire_frame(bool wait) noexcept -> bool;
+  auto frame_latency_handle() const noexcept { return _swapchain_waitable_obj; }
+  void wait_for_frame_completion() noexcept;
 
   auto can_skip_frame(ui::FrameData const& data) noexcept -> bool;
   void remember_frame(ui::FrameData const& data, bool adaptive) noexcept;

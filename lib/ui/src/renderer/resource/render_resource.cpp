@@ -192,16 +192,21 @@ void RenderResource::remember_frame(ui::FrameData const& data, bool adaptive) no
     last.sampled_images.push_back({ image, g_img_mgr[image].content_revision() });
 }
 
-auto RenderResource::acquire_frame(bool wait) noexcept -> bool
+void RenderResource::wait_for_frame_completion() noexcept
 {
-  // Check allocator reuse before consuming a slot from the swapchain.
   auto const fence = current_frame().fence_value;
   if (g_graphics_engine.fence_completed_value() < fence)
   {
-    if (!wait) return false;
     auto event = g_graphics_engine.set_event_on_completion(fence);
     err_if(WaitForSingleObject(event, INFINITE) != WAIT_OBJECT_0, "failed to wait for frame fence");
   }
+}
+
+auto RenderResource::acquire_frame(bool wait) noexcept -> bool
+{
+  // A nonblocking probe must not consume a slot before the allocator is ready.
+  if (wait) wait_for_frame_completion();
+  else if (g_graphics_engine.fence_completed_value() < current_frame().fence_value) return false;
   auto const result = WaitForSingleObject(_swapchain_waitable_obj, wait ? INFINITE : 0);
   if (result == WAIT_TIMEOUT) return false;
   err_if(result != WAIT_OBJECT_0, "failed to wait for swapchain");
