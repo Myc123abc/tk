@@ -30,6 +30,7 @@ public:
   }
 
   void update() noexcept;
+  auto has_active_keys() const noexcept { return _active_keys.any(); }
   void release_all() noexcept;
 
   void key_down(Key key, bool repeat = false) noexcept;

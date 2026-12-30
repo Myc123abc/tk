@@ -148,8 +148,13 @@ public:
     return entry;
   }
 
-  auto delta_time() const noexcept { return _delta_time; }
-  auto last_frame_end() const noexcept { return _frame_start; }
+  auto delta_time()              const noexcept { return _delta_time;  }
+  auto last_frame_end()          const noexcept { return _frame_start; }
+  auto was_idle()                const noexcept { return _was_idle;    }
+
+  void request_animation_frame() noexcept { _next_wakeup = TimePoint::min(); }
+  void request_wakeup_after(Microseconds delay) noexcept;
+  auto get_wait_time(Milliseconds limit) const noexcept -> Microseconds;
 
   auto get_tween(size_t id, Microseconds forward_dur, Microseconds reverse_dur, Tween::Ease ease = {}) noexcept -> Tween*;
   auto get_tween(size_t id, Microseconds dur, Tween::Ease ease = {}) noexcept { return get_tween(id, dur, dur, ease); }
@@ -179,7 +184,7 @@ public:
   auto window() const noexcept { return _wnd; }
   auto frame_data() noexcept { return &_wnd_ctx->frame_data; }
 
-  void postprocess() noexcept;
+  void postprocess(bool idle) noexcept;
 
   void scissor_area_begin(Rect rect) noexcept;
   void scissor_area_end() noexcept;
@@ -241,6 +246,8 @@ private:
   uint                     _custom_transform_depth{};
   Microseconds             _delta_time{};
   std::optional<TimePoint> _frame_start;
+  TimePoint                _next_wakeup{ TimePoint::max() };
+  bool                     _was_idle{};
   uint64                   _frame_index{};
   float2                   _cursor_pos_on_window{};
   bool                     _can_hover_current_window{};

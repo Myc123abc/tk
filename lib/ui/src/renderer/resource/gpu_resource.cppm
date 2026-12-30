@@ -1,6 +1,7 @@
 module;
 
 #include <cassert>
+#include <cstdint>
 
 export module tk.renderer:gpu_resource;
 
@@ -16,7 +17,11 @@ public:
   GPUResource& operator=(GPUResource const&) = delete;
   GPUResource& operator=(GPUResource&&)      = delete;
 
+  void advance_content_revision() noexcept { ++_content_revision; }
+  auto content_revision() const noexcept { return _content_revision; }
+
 private:
+  std::uint64_t _content_revision{};
 };
 
 enum class GPUResourceAccess

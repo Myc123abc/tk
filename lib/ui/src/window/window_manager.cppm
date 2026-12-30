@@ -13,6 +13,7 @@ export module tk.window:window_manager;
 import :window;
 import tk.singleton;
 import tk.base;
+import tk.clock;
 import tk.rect;
 import tk.ui.window_config;
 
@@ -29,7 +30,8 @@ class WindowManager : public Singleton<WindowManager>
 {
 public:
   void init() noexcept;
-  void message_process() noexcept;
+  auto message_process() noexcept -> bool;
+  auto wait_for_messages(Microseconds timeout) noexcept -> bool;
   void destroy() noexcept;
 
   auto windows_view() const noexcept { return _windows | std::views::values; }
@@ -53,6 +55,7 @@ public:
   auto is_normal_cursor() const noexcept { return _cursor_type == ResizeType::none; }
 
 private:
+  auto dispatch_messages() noexcept -> bool;
   void message_process(MSG const& msg) noexcept;
 
   void update_monitor(HWND handle, float2 cursor_pos, int2& left_button_down_window_cursor_pos) noexcept;
@@ -70,6 +73,7 @@ private:
   std::unordered_map<HWND, Window> _windows;
   std::unordered_set<HWND>         _using_mouse_pass_through_windows;
   UINT_PTR                         _timer_mouse_pass_through{};
+  HANDLE                           _idle_timer{};
   bool                             _update_monitors{};
   std::unordered_map<HWND, Rect>   _window_change_size{};
   std::unordered_map<HWND, HWND>   _blur_windows;

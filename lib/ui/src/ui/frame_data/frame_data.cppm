@@ -32,6 +32,8 @@ struct WindowShadowInfo
   float                 radius{};
   float                 softness{};
   std::optional<float4> wireframe_color;
+
+  auto operator==(WindowShadowInfo const&) const noexcept -> bool = default;
 };
 
 enum class RenderCmdType
@@ -50,6 +52,8 @@ struct RenderCmd
   uint          idx_beg{};
   uint          idx_size{};
   Rect          rect{};
+
+  auto operator==(RenderCmd const&) const noexcept -> bool = default;
 };
 
 class FrameData

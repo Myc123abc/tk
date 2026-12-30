@@ -8,16 +8,16 @@ module;
 #include <wrl/client.h>
 
 #include <array>
+#include <optional>
+#include <vector>
 
 export module tk.renderer:render_resource;
 
 import :image_manager;
 import :buffer;
 import :config;
-
-namespace tk::ui {
-class FrameData;
-}
+import :frame_data;
+import tk.renderer.shader_type;
 
 export namespace tk::renderer {
 
@@ -66,6 +66,14 @@ public:
 
   [[nodiscard]] auto acquire_frame(bool wait) noexcept -> bool;
 
+  auto can_skip_frame(ui::FrameData const& data) noexcept -> bool;
+  void remember_frame(ui::FrameData const& data, bool adaptive) noexcept;
+  void forget_frame() noexcept
+  {
+    _last_frame.reset();
+    _changed_frames = 0;
+  }
+
   void render_begin() noexcept;
   void render_end() noexcept;
 
@@ -85,6 +93,27 @@ private:
     Microsoft::WRL::ComPtr<ID3D12CommandAllocator> cmd_alloc;
   };
 
+  struct RenderedFrame
+  {
+    struct SampledImage
+    {
+      ImageHandle handle;
+      uint64      revision;
+    };
+
+    std::vector<Vertex>                 vertices;
+    std::vector<uint16>                 indices;
+    std::vector<ui::RenderCmd>          commands;
+    std::vector<SampledImage>           sampled_images;
+    std::optional<ui::WindowShadowInfo> shadow;
+    float2                              window_pos{};
+    std::optional<size_t>               changing_vertex;
+  };
+
+  auto matches_last_frame(ui::FrameData const& data) const noexcept -> bool;
+
+  uint                                        _changed_frames{};
+  std::optional<RenderedFrame>                _last_frame;
   std::array<Frame, Frame_Count>              _frames;
   ImageHandle                                 _dsv_image;
 

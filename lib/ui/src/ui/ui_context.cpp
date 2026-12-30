@@ -53,7 +53,9 @@ auto is_caps_locked() noexcept -> bool
 void UIContext::init() noexcept
 {
   _frame_start.reset();
-  _delta_time = {};
+  _next_wakeup = TimePoint::max();
+  _was_idle    = false;
+  _delta_time  = {};
   _fullscreen_window = g_wnd_mgr.create_fullscreen_window();
   g_text_engine.init();
   FrameData::init();
@@ -277,6 +279,7 @@ void UIContext::end() noexcept
   }
   if (_is_window_closed_ptr && _wnd_ctx->is_closed)
     *_is_window_closed_ptr = true;
+  if (_wnd_ctx->is_closed) request_animation_frame();
 
   _user_title_bar_draw_func = {};
   _close_requested_handler = {};
@@ -311,6 +314,7 @@ void UIContext::request_window_close(HWND handle) noexcept
   if (it == _wnd_handles.end()) return;
 
   auto& ctx = *it->second;
+  request_animation_frame();
   if (ctx.handles_close_requests)
     ctx.close_requested = true;
   else
@@ -406,7 +410,7 @@ void UIContext::render() noexcept
       if (!_wnd->is_fullscreen() && !_wnd->is_maximized())
         window_shadow_wireframe_process(wnd_ctx, *_wnd, _wnd->shadow_rect());
       data->build_render_cmds();
-      g_renderer.submit({ handle, data });
+      g_renderer.submit({ .handle = handle, .frame_data = data, .redraw_mode = _wnd->cfg().redraw_mode });
     }
     else
     {
@@ -468,6 +472,8 @@ void UIContext::postprocess_render() noexcept
   // update cursor hovered widget id
   if (!_hovered_widget_ids.empty())
   {
+    // Hit testing resolves the topmost widget for the following frame.
+    if (_prev_hovered_widget_id != _last_hovered_widget_id) request_animation_frame();
     _prev_hovered_widget_id = _last_hovered_widget_id;
     _hovered_widget_ids.clear();
   }
@@ -487,6 +493,8 @@ void UIContext::postprocess_render() noexcept
     }
     else if (mouse_left_button_state == KeyState::up)
     {
+      // Buttons consume the release position during the next draw.
+      request_animation_frame();
       mouse_up_window = wnd->handle();
       mouse_up_window_pos = wnd->cursor_pos();
     }
@@ -971,8 +979,32 @@ void UIContext::render(TextLayout const& layout, std::optional<Rect> clip_rect, 
   }
 }
 
-void UIContext::postprocess() noexcept
+void UIContext::request_wakeup_after(Microseconds delay) noexcept
 {
+  if (delay <= 0us) return request_animation_frame();
+  if (_next_wakeup == TimePoint::min()) return;
+
+  auto const now = Clock::now();
+  if (delay <= std::chrono::duration_cast<Microseconds>(TimePoint::max() - now))
+    _next_wakeup = std::min(_next_wakeup, now + delay);
+}
+
+auto UIContext::get_wait_time(Milliseconds limit) const noexcept -> Microseconds
+{
+  if (limit <= 0ms || _next_wakeup == TimePoint::min()) return 0us;
+  auto const maximum = limit > std::chrono::duration_cast<Milliseconds>(Microseconds::max())
+    ? Microseconds::max() : Microseconds{ limit };
+  if (_next_wakeup == TimePoint::max()) return maximum;
+
+  auto const now = Clock::now();
+  if (_next_wakeup <= now) return 0us;
+  return std::min(maximum, std::chrono::ceil<Microseconds>(_next_wakeup - now));
+}
+
+void UIContext::postprocess(bool idle) noexcept
+{
+  _next_wakeup = TimePoint::max();
+  _was_idle    = idle;
   g_text_engine.postprocess();
 
   // tk::update() ends here, after presentation. Share one delta across the next frame.

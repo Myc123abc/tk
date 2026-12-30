@@ -72,6 +72,7 @@ void init() noexcept
   g_wndCfg.display_window_shadow         = true;
   g_wndCfg.display_wireframe_only_active = true;
   g_wndCfg.wireframe_color               = 0x0000ffff;
+  g_wndCfg.redraw_mode                   = ui::RedrawMode::always;
 
   init_line_chart_info();
 }

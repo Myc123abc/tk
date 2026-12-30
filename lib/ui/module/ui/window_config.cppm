@@ -9,6 +9,13 @@ import tk.base;
 
 export namespace tk::ui {
 
+enum class RedrawMode
+{
+  always,
+  on_change,
+  adaptive,
+};
+
 struct WindowConfig
 {
   bool                 display_title_bar{ true };
@@ -25,6 +32,7 @@ struct WindowConfig
   bool                 display_close_button{ true };
   float2               auto_size_padding{ 16, 12 };
   Color                background_color{ color::white };
+  RedrawMode           redraw_mode{ RedrawMode::adaptive };
 
   struct Backdrop
   {

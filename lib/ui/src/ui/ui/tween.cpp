@@ -7,6 +7,7 @@ module;
 
 module tk.ui;
 
+import :common;
 import :tween;
 import tk.base;
 import tk.clock;
@@ -84,6 +85,7 @@ auto Tween::update() noexcept -> Tween&
 
   _last_frame_time  = frame.time_us;
   _last_frame_index = frame.index;
+  if (is_started()) request_animation_frame();
   return *this;
 }
 
@@ -92,6 +94,7 @@ auto Tween::update(double delta) noexcept -> Tween&
   _last_frame_index.reset();
   if (_mode == Mode::loop && _state != State::started) start();
   if (_state == State::started) sample(_x, delta);
+  if (is_started()) request_animation_frame();
   return *this;
 }
 
@@ -135,6 +138,7 @@ void LoopTrigger::update(Microseconds delta) noexcept
   if (_dur == Microseconds{})
   {
     if (delta > Microseconds{}) _b = !_b;
+    request_animation_frame();
     return;
   }
   _time += delta;
@@ -148,6 +152,7 @@ void LoopTrigger::update(Microseconds delta) noexcept
       _time -= _dur;
     }
   }
+  request_wakeup_after(_dur - _time);
 }
 
 }

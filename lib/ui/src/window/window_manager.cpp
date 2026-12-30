@@ -6,6 +6,7 @@ module;
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -25,6 +26,7 @@ import tk.ui.window_config;
 import tk.error_handling;
 import tk.rect;
 import tk.base;
+import tk.clock;
 
 using namespace tk;
 using namespace tk::ui;
@@ -135,6 +137,7 @@ namespace tk::window {
 void WindowManager::init() noexcept
 {
   g_compositor.init();
+  _idle_timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_MODIFY_STATE | SYNCHRONIZE);
 
   // enable DPI awareness
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -157,22 +160,55 @@ void WindowManager::init() noexcept
   err_if(!RegisterClassExW(&wnd_class), "failed register class");
 }
 
-void WindowManager::message_process() noexcept
+auto WindowManager::message_process() noexcept -> bool
 {
   g_input_sys.update();
+  return dispatch_messages();
+}
 
+auto WindowManager::wait_for_messages(Microseconds timeout) noexcept -> bool
+{
+  if (g_input_sys.has_active_keys() || _resizing) return false;
+
+  DWORD count    = 0;
+  DWORD fallback = INFINITE;
+  if (timeout != Microseconds::max())
+  {
+    auto const delay = std::min(timeout, Microseconds{ Milliseconds{ INFINITE - 1 } });
+    // Negative due times are relative, in 100 ns units.
+    LARGE_INTEGER due{};
+    due.QuadPart = -delay.count() * 10;
+    if (_idle_timer && SetWaitableTimer(_idle_timer, &due, 0, nullptr, nullptr, FALSE))
+      count = 1;
+    else
+      fallback = static_cast<DWORD>(std::chrono::ceil<Milliseconds>(delay).count());
+  }
+
+  auto const result = MsgWaitForMultipleObjectsEx(count, count ? &_idle_timer : nullptr, fallback, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+  if (count && result != WAIT_OBJECT_0) CancelWaitableTimer(_idle_timer);
+  // Deliver input before the next begin(), without advancing key state twice.
+  if (result == WAIT_OBJECT_0 + count) dispatch_messages();
+  return result != WAIT_FAILED;
+}
+
+auto WindowManager::dispatch_messages() noexcept -> bool
+{
+  auto received = false;
   MSG msg{};
   while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
   {
+    received = true;
     TranslateMessage(&msg);
     DispatchMessageW(&msg);
     message_process(msg);
   }
   update_cursor();
+  return received;
 }
 
 void WindowManager::destroy() noexcept
 {
+  if (_idle_timer) CloseHandle(std::exchange(_idle_timer, nullptr));
   g_compositor.destroy();
 }
 
@@ -308,6 +344,7 @@ LRESULT CALLBACK WindowManager::wnd_proc(HWND handle, UINT msg, WPARAM w_param, 
 
   case WM_ACTIVATE:
   {
+    ui::g_ctx.request_animation_frame();
     if (LOWORD(w_param) == WA_INACTIVE)
     {
       finish_moving_or_resizing(handle);
@@ -404,6 +441,7 @@ LRESULT CALLBACK WindowManager::wnd_proc(HWND handle, UINT msg, WPARAM w_param, 
     break;
 
   case WM_KILLFOCUS:
+    ui::g_ctx.request_animation_frame();
     if (g_input_sys.text_focus_window == handle) g_input_sys.blur_text_input();
     break;
 
@@ -512,6 +550,10 @@ LRESULT CALLBACK WindowManager::wnd_proc(HWND handle, UINT msg, WPARAM w_param, 
 
   case WM_MOUSEMOVE:
   {
+    // Re-arming during an idle wait can immediately post another WM_MOUSELEAVE.
+    auto tracking = TRACKMOUSEEVENT{ sizeof(TRACKMOUSEEVENT), TME_LEAVE, handle, 0 };
+    TrackMouseEvent(&tracking);
+
     auto& window     = wnd_mgr._windows[handle];
     auto  cursor_pos = window.cursor_pos();
     auto const& cfg  = window._cfg;
@@ -605,6 +647,7 @@ void WindowManager::update_cursor() noexcept
   if (GetAsyncKeyState(VK_LBUTTON) < 0) return;
 
   auto const handle = get_cursor_on_window();
+  if (ui::g_ctx.cursor_on_window != handle) ui::g_ctx.request_animation_frame();
   ui::g_ctx.cursor_on_window = handle;
   if (handle)
   {

@@ -21,6 +21,7 @@ import :pipeline_system;
 import :context;
 import :frame_data;
 import tk.ui.context;
+import tk.ui.window_config;
 import tk.async;
 import tk.clock;
 import tk.error_handling;
@@ -152,18 +153,29 @@ void Renderer::preprocess_render() noexcept
 void Renderer::process_render() noexcept
 {  
   preprocess_render();
+  _can_idle = !_render_infos.empty() && _destroied_windows.empty();
   if (_measure_frame_waits) _frame_wait_times = {};
 
-  for (auto [handle, data, blur_host_window, blur_window_rect] : _render_infos)
+  for (auto [handle, data, blur_host_window, blur_window_rect, redraw_mode] : _render_infos)
   {
     // continue if the window is destoried
     if (_destroied_windows.contains(handle)) continue;
     auto& res = _res[handle];
-    // Regular windows submit fresh data every update. A busy window can keep
-    // its last frame while others draw. Clears and resize transitions must run.
-    auto const wait = _render_infos.size() == 1 || _need_vsync || !data || blur_host_window;
+    auto const retain_frame = redraw_mode != ui::RedrawMode::always && data &&
+                              !_need_vsync && !_show_blur_wnds.contains(handle);
+    if (retain_frame)
+    {
+      g_sub_tracker.enable_content_revisions();
+      if (res.can_skip_frame(*data)) continue;
+    }
+
+    // A failed acquisition still needs an immediate retry.
+    _can_idle = false;
+    // A busy window can keep its last frame while others draw.
+    // Clears and resize transitions must run.
+    auto const wait          = _render_infos.size() == 1 || _need_vsync || !data || blur_host_window;
     auto const acquire_start = _measure_frame_waits ? Clock::now() : TimePoint{};
-    auto const acquired = res.acquire_frame(wait);
+    auto const acquired      = res.acquire_frame(wait);
     if (_measure_frame_waits)
       _frame_wait_times.acquire += Microseconds{ Clock::elapsed<Microseconds, Microseconds::rep>(acquire_start) };
     if (!acquired) continue;
@@ -171,6 +183,10 @@ void Renderer::process_render() noexcept
     res.render_begin();
     render(res, data);
     res.render_end();
+    if (retain_frame)
+      res.remember_frame(*data, redraw_mode == ui::RedrawMode::adaptive);
+    else
+      res.forget_frame();
 
     if (blur_host_window)
     {

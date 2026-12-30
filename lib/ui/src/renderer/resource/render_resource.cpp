@@ -7,8 +7,10 @@ module;
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <array>
 #include <ranges>
+#include <vector>
 
 module tk.renderer;
 
@@ -92,6 +94,8 @@ void RenderResource::destroy() noexcept
 
 void RenderResource::resize(uint width, uint height) noexcept
 {
+  forget_frame();
+
   // wait gpu complete
   g_graphics_engine.wait_idle();
 
@@ -121,6 +125,71 @@ void RenderResource::resize(uint width, uint height) noexcept
     g_img_mgr[frame.image].resize(width, height);
   }
   g_img_mgr[_dsv_image].resize(width, height);
+}
+
+auto RenderResource::can_skip_frame(ui::FrameData const& data) noexcept -> bool
+{
+  if (!matches_last_frame(data)) return false;
+  _changed_frames = 0;
+  return true;
+}
+
+auto RenderResource::matches_last_frame(ui::FrameData const& data) const noexcept -> bool
+{
+  if (!_last_frame || _last_frame->changing_vertex) return false;
+
+  auto const& last   = *_last_frame;
+  auto const& images = data.sampled_images();
+  return last.vertices == data.vertices() && last.indices == data.indices() &&
+         last.commands == data.render_cmds() && last.shadow == data.window_shadow_info() &&
+         last.window_pos == data.window_pos() && last.sampled_images.size() == images.size() &&
+         std::ranges::all_of(last.sampled_images, [&](RenderedFrame::SampledImage const& image)
+         {
+           return images.contains(image.handle) && g_img_mgr[image.handle].content_revision() == image.revision;
+         });
+}
+
+void RenderResource::remember_frame(ui::FrameData const& data, bool adaptive) noexcept
+{
+  constexpr uint Change_Threshold = 8;
+
+  if (!_last_frame) _last_frame.emplace();
+
+  auto&       last     = *_last_frame;
+  auto const& vertices = data.vertices();
+  // A changing vertex proves that a draw is needed. A stationary one cannot
+  // prove equality, so rebuild the full snapshot before allowing a skip.
+  if (adaptive && last.vertices.size() == vertices.size())
+  {
+    if (!last.changing_vertex && ++_changed_frames >= Change_Threshold)
+    {
+      auto const diff = std::ranges::mismatch(last.vertices, vertices);
+      if (diff.in1 != last.vertices.end())
+        last.changing_vertex = diff.in1 - last.vertices.begin();
+      _changed_frames = 0;
+    }
+    if (last.changing_vertex)
+    {
+      auto const i = *last.changing_vertex;
+      if (last.vertices[i] != vertices[i])
+      {
+        last.vertices[i] = vertices[i];
+        return;
+      }
+    }
+  }
+  else
+    _changed_frames = 0;
+
+  last.changing_vertex.reset();
+  last.vertices   = vertices;
+  last.indices    = data.indices();
+  last.commands   = data.render_cmds();
+  last.shadow     = data.window_shadow_info();
+  last.window_pos = data.window_pos();
+  last.sampled_images.clear();
+  for (auto image : data.sampled_images())
+    last.sampled_images.push_back({ image, g_img_mgr[image].content_revision() });
 }
 
 auto RenderResource::acquire_frame(bool wait) noexcept -> bool

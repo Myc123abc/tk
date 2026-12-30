@@ -1,5 +1,7 @@
 export module tk.ui;
 
+import tk.clock;
+
 export import :animation;
 export import :common;
 export import :geometry;
@@ -27,7 +29,9 @@ void init() noexcept;
 // destroy the tk library
 void destroy() noexcept;
 
-// process window message and renderer rendering
-void update() noexcept;
+// Process messages and render. When every window reuses its frame, wait
+// for a Windows message or the earliest requested wake-up.
+// Limit idle waiting for applications that poll external state. Zero disables waiting.
+void update(Milliseconds idle_timeout = Milliseconds::max()) noexcept;
 
 }

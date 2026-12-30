@@ -147,6 +147,7 @@ void Image::init(uint width, uint height, ImageFormat format, Flag<ImageType> ty
     _states[0] = dx12_initial_resource_state(type);
 
   _handle = std::move(resource);
+  advance_content_revision();
   create_descriptor(use_mipmap);
 }
 
@@ -155,6 +156,7 @@ void Image::init(IDXGISwapChain1* swapchain, uint index) noexcept
   assert(_mipmap_descs.empty());
   err_if(swapchain->GetBuffer(index, IID_PPV_ARGS(_handle.ReleaseAndGetAddressOf())),
          "failed to get descriptor");
+  advance_content_revision();
   DXGI_SWAP_CHAIN_DESC1 desc{};
   err_if(swapchain->GetDesc1(&desc), "failed to get swapchain description");
 

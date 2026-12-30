@@ -119,6 +119,14 @@ void PerformanceMonitorContext::show() noexcept
 
 void PerformanceMonitorContext::update_fps() noexcept
 {
+  if (g_ctx.was_idle())
+  {
+    reset_fps();
+    _fps.reset_samples();
+    _fps_text = "Idle";
+    return;
+  }
+
   // Allow 8% above the target frame time before warning, and 3.2% when recovering.
   constexpr auto warning_frame_time  = Microseconds{ 1s } * 108 / (Target_FPS * 100);
   constexpr auto recovery_frame_time = Microseconds{ 1s } * 1032 / (Target_FPS * 1000);

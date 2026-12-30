@@ -15,6 +15,13 @@ export namespace tk::ui {
  */
 auto delta_time() noexcept -> Microseconds;
 
+// Keep the next frame running even when the current draw output hasn't changed.
+void request_animation_frame() noexcept;
+
+// Only applies to the current frame. The earliest request wins.
+// Pending requests are discarded when the UI wakes up.
+void request_wakeup_after(Microseconds delay) noexcept;
+
 /**
  * push a scope onto the id stack, every widget id generated before the matching pop_id
  * is hashed with this scope, so the same name can be reused in different scopes (e.g. loops)

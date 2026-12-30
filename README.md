@@ -7,6 +7,11 @@ A visual novel engine designed to make visual novel creation accessible to every
 
 Is still in the early stages of development.
 
+## TODO in Next
+- [ ] Reduce unnecessary swap-chain acquisition retries in multiple-window rendering.
+- [ ] Wake the main thread on asynchronous resource completion.
+- [ ] Whether need reserve the GPU, CPU, etc measure in commit 77c40a482a9343b4df5b1fc27ed36125aaf6f7e3
+
 ## Performance Monitor
 - [ ] CPU usage
 - [ ] GPU usage

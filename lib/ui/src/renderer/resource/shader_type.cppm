@@ -26,6 +26,8 @@ struct alignas(16) Vertex
   uint   packed{};
   uint   outer_col{};
   float  outer_width{};
+
+  auto operator==(Vertex const&) const noexcept -> bool = default;
 };
 
 struct alignas(16) Constants

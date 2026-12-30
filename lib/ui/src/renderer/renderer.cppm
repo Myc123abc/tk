@@ -24,6 +24,7 @@ import :render_resource;
 import tk.clock;
 import tk.rect;
 import tk.singleton;
+import tk.ui.window_config;
 
 export namespace tk::renderer {
 
@@ -34,6 +35,7 @@ public:
   void destroy() noexcept;
 
   void render() noexcept;
+  auto can_idle() const noexcept { return _can_idle && _frame_render_complete_funcs.empty(); }
   void wait_idle() noexcept;
 
   void message_process() noexcept;
@@ -45,6 +47,7 @@ public:
     ui::FrameData* frame_data{};
     HWND           blur_host_window{};
     Rect           blur_window_rect{};
+    ui::RedrawMode redraw_mode{ ui::RedrawMode::always };
   };
   void submit(RenderInfo const& info) noexcept { _render_infos.emplace_back(info); }
 
@@ -101,6 +104,7 @@ private:
   Microseconds _vsync_dur{};
 
   bool           _measure_frame_waits{};
+  bool           _can_idle{};
   FrameWaitTimes _frame_wait_times{};
 };
 

@@ -134,6 +134,8 @@ public:
   Image& operator=(Image const&) = delete;
   Image& operator=(Image&&)      = delete;
 
+  using GPUResource::content_revision;
+
   static auto create_gpu_resource(uint width, uint height, ImageFormat format, Flag<ImageType> type, bool use_mipmap) noexcept -> Microsoft::WRL::ComPtr<ID3D12Resource>;
   void init(uint width, uint height, ImageFormat format, Flag<ImageType> type, bool use_mipmap, Microsoft::WRL::ComPtr<ID3D12Resource> resource) noexcept;
   void init(uint width, uint height, ImageFormat format, Flag<ImageType> type, bool use_mipmap = false) noexcept

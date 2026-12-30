@@ -65,6 +65,10 @@ public:
   auto extent(std::string_view path) noexcept -> std::expected<float2, ui::ImageLoadErrorType>;
   auto try_load(std::string_view path, uint w, uint h, bool require_mipmaps = false) noexcept -> std::expected<ImageHandle, ui::ImageLoadErrorType>;
   void update() noexcept;
+  auto has_pending_loads() const noexcept
+  {
+    return !_load_tasks.empty() || !_pending_decodes.empty() || !_pending_uploads.empty();
+  }
   void image_copy_submitted(uint64 fence) noexcept;
 
   auto blur(ImageHandle handle, float2 ext, float sigma, uint cnt) noexcept -> ImageHandle;

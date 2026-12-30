@@ -15,12 +15,14 @@ module;
 
 module tk.ui;
 
+import :common;
 import :geometry;
 import :scrollbar;
 import :text;
 import :ui.text_input;
 import :ui.util;
 import tk.base;
+import tk.clock;
 import tk.error_handling;
 import tk.flag;
 import tk.hash;
@@ -607,8 +609,12 @@ auto edit_text_field(float2 pos, float2 extent, float size, Color color, std::st
     if (!state.caret_blink_start || follow_caret || state.caret_was_composing != input.ime_composing)
       state.caret_blink_start = now;
     state.caret_was_composing = input.ime_composing;
-    auto const visible = (options.caret && !options.caret->blink) ||
-      caret_blink_visible(now - state.caret_blink_start, GetCaretBlinkTime(), input.ime_composing);
+    auto const elapsed  = now - state.caret_blink_start;
+    auto const interval = GetCaretBlinkTime();
+    auto const steady   = input.ime_composing || (options.caret && !options.caret->blink);
+    if (!steady && (options.caret || options.draw_caret) && interval && interval != INFINITE)
+      request_wakeup_after(Milliseconds{ static_cast<uint>(interval - elapsed % interval) });
+    auto const visible  = caret_blink_visible(elapsed, interval, steady);
     if (visible && (options.caret || options.draw_caret))
     {
       auto bounds = Rect{};

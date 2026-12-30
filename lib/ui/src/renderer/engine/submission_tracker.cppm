@@ -15,6 +15,8 @@ export namespace tk::renderer {
 class SubmissionTracker : public Singleton<SubmissionTracker>
 {
 public:
+  void enable_content_revisions() noexcept { _track_content_revisions = true; }
+
   void reset() noexcept
   {
     std::erase_if(_records, [](auto const& record)
@@ -37,7 +39,13 @@ public:
 
     // Record engine usage
     if (!usages.empty())
+    {
+      if (_track_content_revisions)
+        for (auto const& usage : usages)
+          if (usage.access == GPUResourceAccess::write)
+            usage.resource->advance_content_revision();
       _records.emplace_back(&engine, std::move(usages), fence_value);
+    }
 
     for (auto cmd : cmds)
       cmd->clear_usages();
@@ -89,6 +97,7 @@ private:
     uint64                        fence_value{};
   };
   std::vector<SubmitRecord> _records;
+  bool                      _track_content_revisions{};
 };
 
 auto& g_sub_tracker = SubmissionTracker::instance();
