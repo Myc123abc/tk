@@ -5,8 +5,9 @@ struct PS_Param
   float4 pos : SV_POSITION;
   float4 col : COLOR;
   float2 uv  : TEXCOORD;
-  nointerpolation uint16_t type        : TYPE;
-  nointerpolation uint16_t img_idx     : IMG_IDX;
+  // Keep the type and texture index together. Separate 16-bit varyings
+  // can corrupt the shape type on the first draw on some GPUs.
+  nointerpolation uint     packed      : PACKED;
   nointerpolation float4   outer_col   : OUTER_COL;
   nointerpolation float    outer_width : OUTER_WIDTH;
 };
@@ -17,8 +18,7 @@ PS_Param vs(VS_Param arg)
   res.pos         = float4((arg.pos + constants.window_pos + constants.composite_offset) / constants.render_target_extent * float2(2, -2) + float2(-1, 1), 0, 1);
   res.col         = color(arg.col);
   res.uv          = arg.uv;
-  res.type        = arg.packed >> 16;
-  res.img_idx     = arg.packed & 0xffff;
+  res.packed      = arg.packed;
   res.outer_col   = color(arg.outer_col);
   res.outer_width = arg.outer_width;
   return res;
@@ -44,26 +44,28 @@ float median(float r, float g, float b) { return max(min(r, g), min(max(r, g), b
 
 float4 ps(PS_Param arg) : SV_TARGET
 {
-  if (arg.type == Vtx_Type_Shape)
+  uint type    = arg.packed >> 16;
+  uint img_idx = arg.packed & 0xffff;
+  if (type == Vtx_Type_Shape)
     return arg.col;
-  else if (arg.type == Vtx_Type_Image)
-    return images[NonUniformResourceIndex(arg.img_idx)].Sample(g_sampler, arg.uv) * arg.col;
-  else if (arg.type == Vtx_Type_Line)
+  else if (type == Vtx_Type_Image)
+    return images[NonUniformResourceIndex(img_idx)].Sample(g_sampler, arg.uv) * arg.col;
+  else if (type == Vtx_Type_Line)
   {
-    float coverage = images[NonUniformResourceIndex(arg.img_idx)].Sample(g_sampler, arg.uv).r;
+    float coverage = images[NonUniformResourceIndex(img_idx)].Sample(g_sampler, arg.uv).r;
     return float4(arg.col.rgb, arg.col.a * coverage);
   }
-  else if (arg.type == Vtx_Type_Color_Text)
+  else if (type == Vtx_Type_Color_Text)
   {
     // Color glyphs already contain final RGBA pixels; only apply the requested text opacity.
-    float4 emoji = images[NonUniformResourceIndex(arg.img_idx)].Sample(g_sampler, arg.uv);
+    float4 emoji = images[NonUniformResourceIndex(img_idx)].Sample(g_sampler, arg.uv);
     return float4(emoji.rgb, emoji.a * arg.col.a);
   }
 
   //
   // text render
   //
-  Texture2D img = images[NonUniformResourceIndex(arg.img_idx)];
+  Texture2D img = images[NonUniformResourceIndex(img_idx)];
 
   uint2 extent;
   img.GetDimensions(extent.x, extent.y);
