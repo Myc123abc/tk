@@ -152,6 +152,7 @@ void Renderer::preprocess_render() noexcept
 void Renderer::process_render() noexcept
 {  
   preprocess_render();
+  if (_measure_frame_waits) _frame_wait_times = {};
 
   for (auto [handle, data, blur_host_window, blur_window_rect] : _render_infos)
   {
@@ -161,7 +162,11 @@ void Renderer::process_render() noexcept
     // Regular windows submit fresh data every update. A busy window can keep
     // its last frame while others draw. Clears and resize transitions must run.
     auto const wait = _render_infos.size() == 1 || _need_vsync || !data || blur_host_window;
-    if (!res.acquire_frame(wait)) continue;
+    auto const acquire_start = _measure_frame_waits ? Clock::now() : TimePoint{};
+    auto const acquired = res.acquire_frame(wait);
+    if (_measure_frame_waits)
+      _frame_wait_times.acquire += Microseconds{ Clock::elapsed<Microseconds, Microseconds::rep>(acquire_start) };
+    if (!acquired) continue;
     _render_windows.emplace_back(handle);
     res.render_begin();
     render(res, data);
@@ -176,6 +181,7 @@ void Renderer::process_render() noexcept
   _render_infos.clear();
 
   // present windows
+  auto const present_start = _measure_frame_waits ? Clock::now() : TimePoint{};
   if (_render_windows.size() == 1)
     _res[_render_windows.back()].present(_need_vsync);
   else if (_render_windows.size() > 1)
@@ -184,6 +190,8 @@ void Renderer::process_render() noexcept
       _res[handle].present(false);
     _res[_render_windows.back()].present(_need_vsync);
   }
+  if (_measure_frame_waits && !_render_windows.empty())
+    _frame_wait_times.present = Microseconds{ Clock::elapsed<Microseconds, Microseconds::rep>(present_start) };
   // HACK: on some monitor, non-vsync maybe lead window flicker on resize beg and end.
   // use duration to promise vsync avoid this case.
   if (_need_vsync)

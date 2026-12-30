@@ -57,6 +57,18 @@ public:
 
   void need_vsync() noexcept { _need_vsync = true; _vsync_dur = {}; }
 
+  struct FrameWaitTimes
+  {
+    Microseconds acquire{};
+    Microseconds present{};
+  };
+  void measure_frame_waits(bool enabled) noexcept
+  {
+    _measure_frame_waits = enabled;
+    _frame_wait_times = {};
+  }
+  auto frame_wait_times() const noexcept { return _frame_wait_times; }
+
 private:
   void init_images() noexcept;
   void destroy_images() noexcept;
@@ -87,6 +99,9 @@ private:
 
   bool         _need_vsync{};
   Microseconds _vsync_dur{};
+
+  bool           _measure_frame_waits{};
+  FrameWaitTimes _frame_wait_times{};
 };
 
 auto& g_renderer = Renderer::instance();

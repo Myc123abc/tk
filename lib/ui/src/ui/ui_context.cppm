@@ -149,6 +149,7 @@ public:
   }
 
   auto delta_time() const noexcept { return _delta_time; }
+  auto last_frame_end() const noexcept { return _frame_start; }
 
   auto get_tween(size_t id, Microseconds forward_dur, Microseconds reverse_dur, Tween::Ease ease = {}) noexcept -> Tween*;
   auto get_tween(size_t id, Microseconds dur, Tween::Ease ease = {}) noexcept { return get_tween(id, dur, dur, ease); }
