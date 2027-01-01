@@ -41,7 +41,7 @@ auto retained_bytes(GlyphCacheField const& glyph) noexcept -> std::size_t
 
 void GlyphCacher::init() noexcept
 {
-  _preload_task = preload();
+  _preload_task = preload().then(wake_main_thread);
 }
 
 auto GlyphCacher::preload() noexcept -> Task<>
@@ -66,10 +66,8 @@ auto GlyphCacher::preload() noexcept -> Task<>
   if (!compressed.empty())
   {
     auto data = co_await g_compressor.decompression_zstd_parallel(compressed, Preload_Decode_Workers);
-    co_await g_thread_pool.run([this, data = std::move(data)] mutable
-    {
-      deserialize(data);
-    });
+    co_await g_thread_pool.switch_to();
+    deserialize(data);
   }
 }
 
@@ -133,7 +131,7 @@ auto GlyphCacher::write_cache_batch(std::vector<GlyphCacheField> glyphs) noexcep
 void GlyphCacher::start_write_cache() noexcept
 {
   if (_write_task || _glyphs.empty()) return;
-  _write_task.emplace(write_cache_batch(std::exchange(_glyphs, {})));
+  _write_task.emplace(write_cache_batch(std::exchange(_glyphs, {})).then(wake_main_thread));
 }
 
 void GlyphCacher::finish_write_cache() noexcept

@@ -53,8 +53,13 @@ void Engine::wait(Engine const& engine, std::optional<uint64> fence_value) const
 
 auto Engine::set_event_on_completion(uint64 fence_value) const noexcept -> HANDLE
 {
-  err_if(_fence->SetEventOnCompletion(fence_value, _fence_event), "failed to set event on completion");
+  set_event_on_completion(fence_value, _fence_event);
   return _fence_event;
+}
+
+void Engine::set_event_on_completion(uint64 fence_value, HANDLE event) const noexcept
+{
+  err_if(_fence->SetEventOnCompletion(fence_value, event), "failed to set event on completion");
 }
 
 void Engine::wait_idle() noexcept

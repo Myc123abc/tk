@@ -37,6 +37,18 @@ constexpr auto Glyphs_Per_Cache_Task                   = 8uz;
 constexpr auto Preload_Upload_Bytes_Per_Frame          = 1024uz * 1024;
 constexpr auto Preload_Cache_Lookups_Per_Frame         = 256uz;
 
+auto generate_bitmaps(std::vector<std::pair<Font*, GlyphKey>> glyphs) noexcept
+{
+  return g_thread_pool.run([glyphs = std::move(glyphs)]
+  {
+    auto bitmaps = std::vector<MSDFBitmap>{};
+    bitmaps.reserve(glyphs.size());
+    for (auto const& [font, key] : glyphs)
+      bitmaps.emplace_back(font->generate_bitmap(key.glyph_index, key));
+    return bitmaps;
+  }).then(wake_main_thread);
+}
+
 auto reserve_preload_upload(MSDFBitmap const& bitmap, std::size_t& budget) noexcept -> bool
 {
   if (bitmap.empty()) return true;
@@ -168,14 +180,7 @@ void GlyphStore::submit_bitmap_generation_tasks(FontRegistry const& fonts) noexc
       it = requests.erase(it);
     }
 
-    _generate_bitmap_tasks.emplace_back(g_thread_pool.run([glyphs = std::move(glyphs)]
-    {
-      auto bitmaps = std::vector<MSDFBitmap>{};
-      bitmaps.reserve(glyphs.size());
-      for (auto const& [font, key] : glyphs)
-        bitmaps.emplace_back(font->generate_bitmap(key.glyph_index, key));
-      return bitmaps;
-    }));
+    _generate_bitmap_tasks.emplace_back(generate_bitmaps(std::move(glyphs)));
     ++active_task_count;
   }
 }
@@ -200,14 +205,7 @@ void GlyphStore::submit_cache_generation_task(FontRegistry const& fonts) noexcep
   }
   if (glyphs.empty()) return;
 
-  _generate_cache_task.emplace(g_thread_pool.run([glyphs = std::move(glyphs)]
-  {
-    auto bitmaps = std::vector<MSDFBitmap>{};
-    bitmaps.reserve(glyphs.size());
-    for (auto const& [font, key] : glyphs)
-      bitmaps.emplace_back(font->generate_bitmap(key.glyph_index, key));
-    return bitmaps;
-  }));
+  _generate_cache_task.emplace(generate_bitmaps(std::move(glyphs)));
 }
 
 auto GlyphStore::upload_bitmaps(std::size_t& preload_budget) noexcept -> bool
@@ -352,6 +350,7 @@ auto GlyphStore::update(FontRegistry const& fonts) noexcept -> bool
   if (!g_glyph_cacher.preload_complete())
     return false;
 
+  auto const before = cache_progress();
   // Startup requests can arrive before the asynchronous open resolves write access.
   if (_cache_state == GlyphCacheState::generating && !g_glyph_cacher.writable())
   {
@@ -375,6 +374,13 @@ auto GlyphStore::update(FontRegistry const& fonts) noexcept -> bool
 
   submit_bitmap_generation_tasks(fonts);
   submit_cache_generation_task(fonts);
+
+  // The UI was already built. Publish progress and keep budgeted preload
+  // work moving even when no more worker notifications are due.
+  auto const after = cache_progress();
+  if (have_bitmaps_upload || before.state != after.state || before.completed != after.completed ||
+      !_preload_cache_requests.empty() || !_deferred_preload_bitmaps.empty())
+    request_animation_frame();
 
   return have_bitmaps_upload;
 }

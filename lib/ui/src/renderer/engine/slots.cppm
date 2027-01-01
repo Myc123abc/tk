@@ -3,8 +3,9 @@ module;
 #include <d3d12.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <cassert>
-#include <ranges>
+#include <utility>
 #include <vector>
 
 export module tk.renderer:engine.slot;
@@ -20,29 +21,26 @@ class Slots
 public:
   void init(Engine* engine) noexcept { _engine = engine; }
 
-  auto acquire_slot() noexcept
+  auto acquire_slot() noexcept -> DataType&
   {
-    auto need_init = false;
+    if (_slot) return _slot->data;
+
     if (auto it = std::ranges::find_if(_slots, [this](auto const& slot) { return is_idle(slot); });
         it != _slots.end())
-    {
       _slot = &*it;
-    }
     else
-    {
-      _slots.emplace_back(Slot{});
-      _slot = &_slots.back();
-      need_init = true;
-    }
+      _slot = &_slots.emplace_back();
+
     _engine->reset_cmd(_slot->cmd_alloc.Get());
-    return need_init;
+    return _slot->data;
   }
 
   auto submit_slot() noexcept -> uint64
   {
-    assert(_slot && is_idle(_slot));
-    _slot->fence_value = g_sub_tracker.submit(*_engine); 
-    return _slot->fence_value;
+    assert(_slot && is_idle(*_slot));
+    auto slot = std::exchange(_slot, nullptr);
+    slot->fence_value = g_sub_tracker.submit(*_engine);
+    return slot->fence_value;
   }
 
   auto slot() noexcept { return _slot; }
@@ -68,7 +66,6 @@ private:
 
 public:
   auto is_idle(Slot const& slot) const noexcept { return _engine->fence_completed_value() >= slot.fence_value; }
-  auto is_idle(Slot* slot) const noexcept { return _engine->fence_completed_value() >= slot->fence_value; }
 
 private:
   std::vector<Slot> _slots;

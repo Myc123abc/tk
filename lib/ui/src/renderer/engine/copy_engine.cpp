@@ -7,8 +7,6 @@ module;
 
 #include <algorithm>
 #include <cassert>
-#include <functional>
-#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -30,7 +28,9 @@ using namespace ui;
 void UploadBuffer::init() noexcept
 {
   assert(!_buf);
-  _buf = g_buf_pool.create(Buffer_Init_Size, false);
+  // The startup atlas uses this slot first. Reserve one full image batch
+  // here so the first large upload doesn't have to grow the buffer.
+  _buf = g_buf_pool.create(Image_Upload_Bytes_Per_Update, false);
 }
 
 void UploadBuffer::destroy() noexcept
@@ -49,40 +49,28 @@ void UploadBuffer::upload(Command* cmd) noexcept
 {
   if (_infos.empty()) return;
 
-  if (!_buf) init();
-
-  // calculate required intermediate sizes
-  auto intermediate_sizes = std::vector<uint>{};
-  intermediate_sizes.reserve(std::ranges::fold_left(_infos, 0u, [](uint cnt, auto const& info)
-  {
-    return cnt + info.data.visit(
-      [](Bitmap const&) { return 1u; },
-      [](MultiBitmapCopy const& cpy) -> uint { return cpy.infos.size(); }
-    );
-  }));
+  auto size = 0u;
   for (auto const& info : _infos)
   {
     info.data.visit(
       [&](Bitmap const&)
       {
-        intermediate_sizes.emplace_back(
-          align(GetRequiredIntermediateSize(g_img_mgr[info.image].handle(), 0, 1), D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT));
+        size += align(GetRequiredIntermediateSize(g_img_mgr[info.image].handle(), 0, 1), D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
       },
       [&](MultiBitmapCopy const& cpys)
       {
         for (auto const& cpy : cpys.infos)
         {
           auto row_pitch = align(cpy.bitmap_view.row_pitch, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
-          intermediate_sizes.emplace_back(
-            align(row_pitch * cpy.bitmap_view.height, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT));
+          size += align(row_pitch * cpy.bitmap_view.height, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
         }
       }
     );
   }
 
   // initialize buffer
+  if (!_buf) _buf = g_buf_pool.create(std::max(size, static_cast<uint>(Buffer_Init_Size)), false);
   auto& buf = g_buf_pool[_buf];
-  auto size = std::ranges::fold_left(intermediate_sizes, 0, std::plus<>{});
   if (buf.capacity() < size)
     buf.init(size, false);
 
@@ -116,15 +104,13 @@ void CopyEngine::update() noexcept
   for (auto& slot : _slots)
     if (_slots.is_idle(slot)) slot.data.trim();
 
-  auto& upload_buf = _slots.slot()->data;
-  if (upload_buf.empty()) return;
-  upload_buf.upload(Engine::cmd());
+  auto slot = _slots.slot();
+  if (!slot || slot->data.empty()) return;
+  slot->data.upload(Engine::cmd());
   g_img_mgr.image_copy_submitted(_slots.submit_slot());
 
   // The CPU glyph data has been copied into the staging buffer.
   g_text_engine.clear_pending_copy_glyphs();
-
-  if (_slots.acquire_slot()) _slots.slot()->data.init();
 }
 
 }

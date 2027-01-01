@@ -19,6 +19,7 @@ import :monitor;
 import :compositor;
 import :config;
 import tk.renderer;
+import tk.async;
 import tk.ui.input_system;
 import tk.ui.context;
 import tk.ui.input_types;
@@ -170,7 +171,8 @@ auto WindowManager::wait_for_messages(Microseconds timeout) noexcept -> bool
 {
   if (g_input_sys.has_active_keys() || _resizing) return false;
 
-  DWORD count    = 0;
+  HANDLE handles[] = { g_main_thread.event(), _idle_timer };
+  DWORD  count     = 1;
   DWORD fallback = INFINITE;
   if (timeout != Microseconds::max())
   {
@@ -179,13 +181,13 @@ auto WindowManager::wait_for_messages(Microseconds timeout) noexcept -> bool
     LARGE_INTEGER due{};
     due.QuadPart = -delay.count() * 10;
     if (_idle_timer && SetWaitableTimer(_idle_timer, &due, 0, nullptr, nullptr, FALSE))
-      count = 1;
+      count = 2;
     else
       fallback = static_cast<DWORD>(std::chrono::ceil<Milliseconds>(delay).count());
   }
 
-  auto const result = MsgWaitForMultipleObjectsEx(count, count ? &_idle_timer : nullptr, fallback, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-  if (count && result != WAIT_OBJECT_0) CancelWaitableTimer(_idle_timer);
+  auto const result = MsgWaitForMultipleObjectsEx(count, handles, fallback, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+  if (count == 2 && result != WAIT_OBJECT_0 + 1) CancelWaitableTimer(_idle_timer);
   // Deliver input before the next begin(), without advancing key state twice.
   if (result == WAIT_OBJECT_0 + count) dispatch_messages();
   return result != WAIT_FAILED;

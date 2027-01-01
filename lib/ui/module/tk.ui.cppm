@@ -30,7 +30,7 @@ void init() noexcept;
 void destroy() noexcept;
 
 // Process messages and render. When every window reuses its frame, wait
-// for a Windows message or the earliest requested wake-up.
+// for a Windows message, resource completion or the earliest requested wake-up.
 // Limit idle waiting for applications that poll external state. Zero disables waiting.
 void update(Milliseconds idle_timeout = Milliseconds::max()) noexcept;
 

@@ -85,11 +85,6 @@ public:
   auto get_bounding_rect(StringLiteral text, std::string_view family = {}, FontStyle style = {}, TextDirection direction = {}, float tracking = {}, float limit_len = {}, std::string_view language = {}) noexcept -> std::optional<Rect>;
 
   void update() noexcept;
-  auto has_pending_glyphs() const noexcept
-  {
-    auto const state = _glyph_store.cache_progress().state;
-    return !_generating_results.empty() || state == GlyphCacheState::generating || state == GlyphCacheState::saving;
-  }
   auto glyph_cache_progress() const noexcept { return _glyph_store.cache_progress(); }
   void cancel_glyph_cache_generation() noexcept;
   void clear_pending_copy_glyphs() noexcept;

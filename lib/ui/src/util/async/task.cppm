@@ -2,6 +2,9 @@ module;
 
 #include <atomic>
 #include <coroutine>
+#include <exception>
+#include <functional>
+#include <utility>
 #include <optional>
 #include <mutex>
 #include <condition_variable>
@@ -12,6 +15,20 @@ export module tk.async:task;
 import tk.error_handling;
 
 export namespace tk {
+
+// Starts immediately and destroys its own frame on completion. The caller
+// must keep referenced objects alive across every suspension.
+struct DetachedTask
+{
+  struct promise_type
+  {
+    auto get_return_object() const noexcept -> DetachedTask { return {}; }
+    auto initial_suspend() const noexcept -> std::suspend_never { return {}; }
+    auto final_suspend() const noexcept -> std::suspend_never { return {}; }
+    void return_void() const noexcept {}
+    void unhandled_exception() const noexcept { std::terminate(); }
+  };
+};
 
 template <typename T>
 struct PromiseReturn
@@ -82,10 +99,11 @@ public:
     auto final_suspend() const noexcept { return FinalAwaiter{}; }
     void unhandled_exception() const noexcept { exit("failed to run coroutine which happened exception."); }
 
-    std::mutex              mutex;
-    std::condition_variable cv;
-    std::coroutine_handle<> continuation{};
-    std::atomic_bool        completed;
+    std::mutex                      mutex;
+    std::condition_variable         cv;
+    std::coroutine_handle<>         continuation{};
+    std::move_only_function<void()> notify;
+    std::atomic_bool                completed;
   };
 
   struct Awaiter
@@ -133,6 +151,29 @@ public:
     return _handle.promise().completed.load(std::memory_order_acquire);
   }
 
+  // Observe completion without consuming the result. Keep the returned task
+  // alive as usual. An already completed task invokes the observer inline.
+  [[nodiscard]] auto then(std::move_only_function<void()> callback) && noexcept -> Task
+  {
+    auto& promise = _handle.promise();
+    {
+      auto lock = std::lock_guard{ promise.mutex };
+      if (!promise.completed.load(std::memory_order_relaxed))
+      {
+        if (promise.notify)
+          callback = [first = std::move(promise.notify), next = std::move(callback)] mutable
+          {
+            first();
+            next();
+          };
+        promise.notify = std::move(callback);
+        return std::move(*this);
+      }
+    }
+    callback();
+    return std::move(*this);
+  }
+
   struct FinalAwaiter
   {
     auto await_ready() const noexcept { return false; }
@@ -141,12 +182,16 @@ public:
     {
       auto& promise = h.promise();
       auto  handle  = std::coroutine_handle<>{};
+      auto  notify  = std::move_only_function<void()>{};
       {
         auto lock = std::lock_guard{ promise.mutex };
         handle = std::exchange(promise.continuation, {});
+        notify = std::move(promise.notify);
         promise.completed.store(true, std::memory_order_release);
         promise.cv.notify_all();
       }
+      // The owner can destroy the frame once the mutex is released.
+      if (notify) notify();
       return handle ? handle : std::noop_coroutine();
     }
 

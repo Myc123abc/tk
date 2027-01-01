@@ -65,10 +65,6 @@ public:
   auto extent(std::string_view path) noexcept -> std::expected<float2, ui::ImageLoadErrorType>;
   auto try_load(std::string_view path, uint w, uint h, bool require_mipmaps = false) noexcept -> std::expected<ImageHandle, ui::ImageLoadErrorType>;
   void update() noexcept;
-  auto has_pending_loads() const noexcept
-  {
-    return !_load_tasks.empty() || !_pending_decodes.empty() || !_pending_uploads.empty();
-  }
   void image_copy_submitted(uint64 fence) noexcept;
 
   auto blur(ImageHandle handle, float2 ext, float sigma, uint cnt) noexcept -> ImageHandle;
@@ -89,6 +85,7 @@ private:
   auto queue_request(std::string_view path, uint width, uint height, bool require_mipmaps, bool extent_only) noexcept -> ui::ImageLoadErrorType;
   auto advance_request(DecodeRequest& request) noexcept -> bool;
   auto try_start_decode(DecodeRequest& request) noexcept -> bool;
+  auto decode(std::string path, File* file, uint2 expected, bool use_mipmap) noexcept -> DetachedTask;
   void update_image_uploads() noexcept;
   auto find_tmp_image(uint width, uint height, ImageFormat fmt, Flag<ImageType> types) noexcept -> ImageHandle;
 
@@ -101,16 +98,6 @@ private:
   };
   using ImagePixels = std::unique_ptr<uint8, FreeImagePixels>;
 
-  struct LoadResult
-  {
-    ImagePixels                            data;
-    Microsoft::WRL::ComPtr<ID3D12Resource> texture;
-    uint2                                  extent{};
-    bool                                   use_mipmap{};
-    std::size_t                            reserved_bytes{};
-    File*                                  failed_file{};
-    std::string                            err_msg;
-  };
   struct LoadFailure
   {
     static constexpr auto Check_Interval = Seconds{ 1 };
@@ -149,7 +136,6 @@ private:
 
   void publish_image_upload(PendingUpload const& upload) noexcept;
 
-  StringMap<Task<LoadResult>>   _load_tasks;
   StringMap<ImageHandle>        _loaded_images;
   StringMap<ImageInfo>          _image_infos;
   StringMap<LoadFailure>        _load_failures;
@@ -157,7 +143,7 @@ private:
   StringViewMap<DecodeRequest*> _pending_by_path;
   std::list<PendingUpload>      _pending_uploads;
   std::atomic<std::size_t>      _pending_encoded_bytes{};
-  std::size_t                   _pending_pixel_bytes{};
+  std::atomic<std::size_t>      _pending_pixel_bytes{};
 
   struct BlurImage
   {

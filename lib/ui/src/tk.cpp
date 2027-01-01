@@ -49,6 +49,7 @@ void load_system_ui_fonts() noexcept
 
 void init() noexcept
 {
+  g_main_thread.init();
   g_iocp.init();
   // reserve one thread for main, and one thread for audio
   g_thread_pool.init(std::max(1u, std::thread::hardware_concurrency() - 2));
@@ -66,23 +67,24 @@ void destroy() noexcept
   g_glyph_cacher.destroy();
   g_renderer.wait_idle();
   g_thread_pool.destroy();
+  g_main_thread.resume_coroutines();
   ui::g_ctx.destroy();
   g_renderer.destroy();
   g_wnd_mgr.destroy();
   g_file_sys.destroy();
   g_iocp.destroy();
+  g_main_thread.destroy();
 }
 
 void update(Milliseconds idle_timeout) noexcept
 {
-  // A load can finish during this update, after the application drew its UI.
-  auto const pending = idle_timeout > 0ms && (g_img_mgr.has_pending_loads() || g_text_engine.has_pending_glyphs());
+  g_main_thread.resume_coroutines();
   g_img_mgr.update();
   ui::g_ctx.render();
   auto const received = g_wnd_mgr.message_process();
   g_renderer.render();
   auto idle = false;
-  if (idle_timeout > 0ms && !received && !pending && g_renderer.can_idle())
+  if (idle_timeout > 0ms && !received && g_renderer.can_idle())
   {
     auto const timeout = ui::g_ctx.get_wait_time(idle_timeout);
     if (timeout > 0us) idle = g_wnd_mgr.wait_for_messages(timeout);

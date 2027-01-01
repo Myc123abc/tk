@@ -2,7 +2,6 @@ module;
 
 #include <d3d12.h>
 
-#include <cassert>
 #include <utility>
 #include <vector>
 
@@ -67,7 +66,7 @@ public:
   {
     Engine::init(D3D12_COMMAND_LIST_TYPE_COPY);
     _slots.init(this);
-    if (_slots.acquire_slot()) _slots.slot()->data.init();
+    _slots.acquire_slot().init();
   }
 
   void destroy() noexcept
@@ -78,16 +77,12 @@ public:
 
   void copy(Bitmap&& bitmap, ImageHandle image) noexcept
   {
-    auto slot = _slots.slot();
-    assert(slot && _slots.is_idle(slot));
-    slot->data.add_image(image, std::move(bitmap));
+    _slots.acquire_slot().add_image(image, std::move(bitmap));
   }
 
   void copy(std::vector<BitmapCopyInfo>&& infos, ImageHandle img) noexcept
   {
-    auto slot = _slots.slot();
-    assert(slot && _slots.is_idle(slot));
-    slot->data.add_image(img, std::move(infos));
+    _slots.acquire_slot().add_image(img, std::move(infos));
   }
 
   void update() noexcept;
